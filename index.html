@@ -652,6 +652,7 @@ document.getElementById('saveKeyBtn').onclick = function() {
   localStorage.setItem(KEY_STORAGE, k);
   document.getElementById('apiKeyInput').value = '';
   renderSettings();
+  updateProcessButton();
   showStatus('✓ Key saved · all HAKOYA apps will use this', 'ok');
 };
 
@@ -704,6 +705,7 @@ document.getElementById('testKeyBtn').onclick = function() {
   .then(function(res) {
     if (res.status === 200) {
       showStatus('✓ Key works · ' + ((res.data.content[0] && res.data.content[0].text) || ''), 'ok');
+      updateProcessButton();
     } else if (res.status === 401) {
       showStatus('✗ Invalid API key', 'error');
     } else {
@@ -776,7 +778,8 @@ function handleFiles(files) {
           var base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
           state.uploads.push({
             file: f, dataUrl: dataUrl, base64: base64,
-            mediaType: mediaType, name: f.name
+            mediaType: mediaType, name: f.name,
+            fileDate: f.lastModified ? new Date(f.lastModified).toISOString().substring(0, 10) : null
           });
           renderThumbs();
         };
@@ -938,6 +941,14 @@ async function extractOrder(upload, key) {
   parsed._id = 'tmp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
   parsed._screenshot = upload.dataUrl;
   parsed._extracted_at = new Date().toISOString();
+  // Auto-fill date_received from photo file date if not extracted from screenshot
+  if (upload.fileDate) {
+    parsed.date_received = upload.fileDate;
+  }
+  // Auto-fill date_promised if AI didn't get it AND there's a file date
+  if (!parsed.date_promised && upload.fileDate) {
+    parsed.date_promised = upload.fileDate;
+  }
   return parsed;
 }
 
@@ -976,7 +987,8 @@ function renderReviewCard(o, idx) {
     fieldRow('customer', 'Name', o.customer, idx, 'text') +
     fieldRow('product', 'Product', o.product, idx, 'text') +
     fieldRow('price', 'Price', o.price, idx, 'number') +
-    fieldRow('date_promised', 'Date', o.date_promised, idx, 'date') +
+    fieldRow('date_received', 'Order Date', o.date_received, idx, 'date') +
+    fieldRow('date_promised', 'Promised', o.date_promised, idx, 'date') +
     fieldRow('phone', 'Phone', o.phone, idx, 'tel') +
     fieldRow('email', 'Email', o.email, idx, 'email') +
     fieldRow('address', 'Address', o.address, idx, 'text') +
@@ -1139,13 +1151,18 @@ function renderOrders() {
     card.className = 'order-card saved' + (paid ? ' paid' : '');
     card.style.position = 'relative';
     var date = o.date_promised ? new Date(o.date_promised).toLocaleDateString() : '?';
+    var orderDate = o.date_received ? new Date(o.date_received).toLocaleDateString() : null;
     card.innerHTML =
       '<div class="head">' +
         '<div class="customer">' + (o.customer || '?') + '</div>' +
         '<div class="amount">' + (o.price ? '$' + o.price : '?') + '</div>' +
       '</div>' +
       '<div style="font-size:13px;margin-bottom:6px"><strong>' + (o.product || '?') + '</strong></div>' +
-      '<div style="font-size:11px;color:#666">📅 ' + date + ' · 💵 ' + (o.payment_method || 'unpaid') + (o.phone ? ' · 📞 ' + o.phone : '') + '</div>' +
+      '<div style="font-size:11px;color:#666">' +
+        (orderDate ? '📥 ' + orderDate + ' · ' : '') +
+        '📅 ' + date + ' · 💵 ' + (o.payment_method || 'unpaid') +
+        (o.phone ? ' · 📞 ' + o.phone : '') +
+      '</div>' +
       (o.notes ? '<div style="font-size:11px;color:#666;margin-top:4px;font-style:italic">' + o.notes + '</div>' : '') +
       '<div class="actions">' +
         '<button class="btn green small" data-id="' + o.id + '" data-act="paid">💵 Mark Paid</button>' +
@@ -1197,7 +1214,7 @@ document.getElementById('filterStatus').onchange = renderOrders;
 // ============================================================
 document.getElementById('exportCsvBtn').onclick = function() {
   if (state.orders.length === 0) { showStatus('No orders to export', 'error'); return; }
-  var headers = ['id','customer','product','price','date_promised','phone','email','address','payment_method','notes','saved_at','paid_at'];
+  var headers = ['id','customer','product','price','date_received','date_promised','phone','email','address','payment_method','notes','saved_at','paid_at'];
   var csv = headers.join(',') + '\n';
   state.orders.forEach(function(o) {
     var row = headers.map(function(h) {
