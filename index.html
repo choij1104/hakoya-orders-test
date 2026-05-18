@@ -1,0 +1,1286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HAKOYA Orders">
+<meta name="theme-color" content="#2c1810">
+<title>HAKOYA Orders</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif;
+    background: #f5ede0;
+    color: #2c1810;
+    padding: 0;
+    margin: 0;
+    -webkit-text-size-adjust: 100%;
+    min-height: 100vh;
+    padding-bottom: 80px;
+  }
+  header {
+    background: #2c1810;
+    color: #f5ede0;
+    padding: 12px 16px 10px;
+    border-bottom: 3px double #b8860b;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .brand { font-size: 9px; letter-spacing: 0.5em; opacity: 0.7; text-align: center; }
+  .title { font-size: 18px; font-weight: 700; margin-top: 2px; text-align: center; font-family: Georgia, serif; }
+  .title span { color: #b8860b; font-style: italic; }
+  .subtitle { font-size: 9px; opacity: 0.55; margin-top: 3px; letter-spacing: 0.2em; text-align: center; }
+
+  .tabs {
+    display: flex;
+    background: #faf6ec;
+    border-bottom: 1px solid #d4c4a8;
+    position: sticky;
+    top: 65px;
+    z-index: 99;
+  }
+  .tab {
+    flex: 1;
+    background: none;
+    border: none;
+    padding: 10px 6px;
+    font-family: inherit;
+    font-size: 10px;
+    color: #4a342a;
+    cursor: pointer;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    font-weight: 600;
+    position: relative;
+  }
+  .tab.active { color: #a83232; }
+  .tab.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 20%;
+    right: 20%;
+    height: 2px;
+    background: #a83232;
+  }
+  .tab .count {
+    display: inline-block;
+    background: #a83232;
+    color: white;
+    border-radius: 8px;
+    padding: 1px 6px;
+    font-size: 9px;
+    margin-left: 3px;
+    min-width: 18px;
+  }
+
+  main { padding: 12px; max-width: 800px; margin: 0 auto; }
+
+  .panel { display: none; }
+  .panel.active { display: block; }
+
+  .card {
+    background: #faf6ec;
+    border: 1px solid #d4c4a8;
+    border-radius: 3px;
+    padding: 14px;
+    margin-bottom: 10px;
+    box-shadow: 0 1px 4px rgba(44,24,16,0.06);
+  }
+  .card h3 {
+    font-size: 11px;
+    letter-spacing: 0.15em;
+    color: #a83232;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #d4c4a8;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+
+  /* Upload zone */
+  .drop-zone {
+    border: 2px dashed #d4c4a8;
+    border-radius: 4px;
+    padding: 26px 16px;
+    text-align: center;
+    background: white;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: #a83232;
+    background: #fef0f0;
+  }
+  .drop-zone .icon { font-size: 30px; color: #b8860b; font-family: Georgia, serif; margin-bottom: 4px; }
+  .drop-zone .text { font-size: 13px; color: #4a342a; }
+  .drop-zone .hint { font-size: 10px; color: #888; margin-top: 4px; }
+  .drop-zone input { display: none; }
+
+  /* Thumbnail row */
+  .thumbs {
+    display: flex;
+    gap: 6px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+  }
+  .thumb {
+    position: relative;
+    width: 60px;
+    height: 60px;
+    border: 1px solid #d4c4a8;
+    border-radius: 2px;
+    background-size: cover;
+    background-position: center;
+    overflow: hidden;
+  }
+  .thumb .x {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 18px;
+    height: 18px;
+    background: rgba(168,50,50,0.9);
+    color: white;
+    border-radius: 50%;
+    font-size: 12px;
+    line-height: 18px;
+    text-align: center;
+    cursor: pointer;
+  }
+
+  /* Buttons */
+  .btn {
+    width: 100%;
+    padding: 12px;
+    background: #a83232;
+    color: white;
+    border: none;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    border-radius: 3px;
+    cursor: pointer;
+    text-transform: uppercase;
+    margin-top: 6px;
+  }
+  .btn:active { background: #2c1810; }
+  .btn:disabled { background: #999; cursor: not-allowed; }
+  .btn.alt { background: transparent; color: #2c1810; border: 1px solid #2c1810; }
+  .btn.green { background: #4a7c4a; }
+  .btn.gold { background: #b8860b; }
+  .btn.danger { background: transparent; color: #a83232; border: 1px solid #a83232; }
+  .btn.small { padding: 8px; font-size: 11px; }
+
+  .row { display: flex; gap: 6px; margin-top: 6px; }
+  .row > .btn { flex: 1; }
+
+  /* Input fields */
+  label {
+    display: block;
+    font-size: 10px;
+    color: #4a342a;
+    margin-bottom: 3px;
+    margin-top: 8px;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    font-weight: 600;
+  }
+  input[type="text"], input[type="number"], input[type="date"], input[type="password"], input[type="email"], input[type="tel"], select, textarea {
+    width: 100%;
+    padding: 9px 10px;
+    border: 1px solid #d4c4a8;
+    background: white;
+    font-family: inherit;
+    font-size: 14px;
+    color: #2c1810;
+    border-radius: 3px;
+  }
+  textarea { font-family: inherit; resize: vertical; min-height: 50px; }
+  input.has-value { background: white; }
+  input.blank {
+    background: #fef0f0;
+    border-color: #a83232;
+  }
+
+  /* Status */
+  #status {
+    background: #f0f7f0;
+    border-left: 3px solid #4a7c4a;
+    padding: 10px 12px;
+    font-size: 12px;
+    margin-bottom: 10px;
+    border-radius: 2px;
+    display: none;
+    line-height: 1.5;
+  }
+  #status.error { background: #fef0f0; border-left-color: #a83232; color: #a83232; }
+  #status.warn { background: #fdfaf0; border-left-color: #b8860b; color: #6e520a; }
+  #status.show { display: block; }
+
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid #f5ede0;
+    border-top-color: white;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Order cards (review + saved) */
+  .order-card {
+    background: white;
+    border: 1px solid #d4c4a8;
+    border-radius: 3px;
+    padding: 12px;
+    margin-bottom: 8px;
+  }
+  .order-card.has-blanks {
+    border-left: 4px solid #a83232;
+    background: #fffafa;
+  }
+  .order-card .head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #eee;
+  }
+  .order-card .head .customer {
+    font-weight: 700;
+    font-size: 14px;
+  }
+  .order-card .head .amount {
+    font-family: Georgia, serif;
+    color: #a83232;
+    font-weight: 700;
+    font-size: 15px;
+  }
+  .order-card .field-row {
+    display: grid;
+    grid-template-columns: 90px 1fr;
+    gap: 6px;
+    align-items: center;
+    margin-bottom: 4px;
+    font-size: 12px;
+  }
+  .order-card .field-row .lbl {
+    font-size: 10px;
+    color: #666;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .order-card .field-row input,
+  .order-card .field-row select,
+  .order-card .field-row textarea {
+    padding: 5px 7px;
+    font-size: 12px;
+    min-width: 0;
+  }
+  .order-card .actions {
+    display: flex;
+    gap: 4px;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid #eee;
+  }
+  .order-card .actions .btn {
+    margin-top: 0;
+    padding: 6px 10px;
+    font-size: 10px;
+  }
+  .order-card.saved {
+    background: #f0f7f0;
+    border-left: 4px solid #4a7c4a;
+  }
+  .order-card.paid {
+    opacity: 0.7;
+  }
+  .order-card.paid::after {
+    content: 'PAID';
+    position: absolute;
+    color: rgba(74,124,74,0.3);
+    font-weight: 700;
+    font-size: 30px;
+    transform: rotate(-15deg);
+    pointer-events: none;
+  }
+
+  .empty {
+    text-align: center;
+    padding: 40px 20px;
+    color: #888;
+    font-size: 12px;
+  }
+  .empty .icon { font-size: 30px; color: #b8860b; font-family: Georgia, serif; margin-bottom: 8px; }
+
+  /* Settings */
+  .settings-row {
+    margin-bottom: 14px;
+  }
+  .key-status {
+    padding: 8px 10px;
+    border-radius: 3px;
+    font-size: 11px;
+    margin-top: 4px;
+    background: white;
+    border: 1px solid #d4c4a8;
+  }
+  .key-status.ok { background: #f0f7f0; border-left: 3px solid #4a7c4a; color: #2c4a2c; }
+  .key-status.no { background: #fef0f0; border-left: 3px solid #a83232; color: #a83232; }
+
+  /* Filter bar */
+  .filter-bar {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 10px;
+    flex-wrap: wrap;
+  }
+  .filter-bar select, .filter-bar input {
+    padding: 6px 8px;
+    font-size: 12px;
+    flex: 1;
+    min-width: 100px;
+  }
+
+  /* Stats */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .stat {
+    background: white;
+    border: 1px solid #d4c4a8;
+    padding: 10px;
+    border-radius: 3px;
+    text-align: center;
+  }
+  .stat .label {
+    font-size: 9px;
+    text-transform: uppercase;
+    color: #666;
+    letter-spacing: 0.1em;
+    margin-bottom: 4px;
+  }
+  .stat .val {
+    font-family: Georgia, serif;
+    font-size: 18px;
+    font-weight: 700;
+    color: #a83232;
+  }
+  .stat .val.small { font-size: 14px; }
+
+  #debugLog {
+    background: #2c1810;
+    color: #b8860b;
+    padding: 8px;
+    font-family: monospace;
+    font-size: 10px;
+    border-radius: 3px;
+    margin-top: 10px;
+    max-height: 200px;
+    overflow: auto;
+    display: none;
+    white-space: pre-wrap;
+  }
+  #debugLog.show { display: block; }
+
+  .hint-text {
+    font-size: 10px;
+    color: #666;
+    background: #fdfaf0;
+    padding: 6px 8px;
+    border-left: 2px solid #b8860b;
+    margin-top: 6px;
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">HAKOYA · LLC</div>
+  <div class="title">Order <span>Intake</span></div>
+  <div class="subtitle">FACEBOOK MARKETPLACE</div>
+</header>
+
+<div class="tabs">
+  <button class="tab active" data-tab="intake">Intake</button>
+  <button class="tab" data-tab="review">Review <span class="count" id="reviewCount">0</span></button>
+  <button class="tab" data-tab="orders">Orders <span class="count" id="ordersCount">0</span></button>
+  <button class="tab" data-tab="settings">⚙</button>
+</div>
+
+<main>
+
+<div id="status"></div>
+
+<!-- INTAKE TAB -->
+<div class="panel active" data-panel="intake">
+  <div class="card">
+    <h3>① Drop Screenshots</h3>
+    <label class="drop-zone" id="dropZone">
+      <input type="file" id="fileInput" accept="image/*" multiple>
+      <div class="icon">⊕</div>
+      <div class="text" id="dropText">Tap to choose photos<br>(or drag here)</div>
+      <div class="hint">Multiple screenshots OK · JPG/PNG/HEIC</div>
+    </label>
+    <div class="thumbs" id="thumbs"></div>
+  </div>
+
+  <div class="card">
+    <button class="btn" id="processBtn" disabled>✦ Process All Screenshots ✦</button>
+    <div class="hint-text">
+      Claude Vision will read each screenshot and extract:<br>
+      <strong>Customer · Product · Price · Date · Payment · Contact · Notes</strong>
+    </div>
+    <div class="row">
+      <button class="btn alt small" id="clearBtn">Clear All</button>
+      <button class="btn alt small" id="debugBtn">Debug Log</button>
+    </div>
+  </div>
+</div>
+
+<!-- REVIEW TAB -->
+<div class="panel" data-panel="review">
+  <div class="card">
+    <h3>Pending Review</h3>
+    <div id="reviewList"></div>
+    <button class="btn green" id="saveAllBtn" style="display:none">💾 Save All to Orders</button>
+  </div>
+</div>
+
+<!-- ORDERS TAB -->
+<div class="panel" data-panel="orders">
+  <div class="stats-grid">
+    <div class="stat">
+      <div class="label">Total Orders</div>
+      <div class="val" id="statTotal">0</div>
+    </div>
+    <div class="stat">
+      <div class="label">Total Revenue</div>
+      <div class="val" id="statRevenue">$0</div>
+    </div>
+    <div class="stat">
+      <div class="label">Paid</div>
+      <div class="val small" id="statPaid">$0</div>
+    </div>
+    <div class="stat">
+      <div class="label">Pending</div>
+      <div class="val small" id="statPending">$0</div>
+    </div>
+  </div>
+
+  <div class="filter-bar">
+    <input type="text" id="filterText" placeholder="Search customer/product">
+    <select id="filterStatus">
+      <option value="all">All</option>
+      <option value="unpaid">Unpaid</option>
+      <option value="paid">Paid</option>
+    </select>
+  </div>
+
+  <div class="row">
+    <button class="btn gold small" id="exportCsvBtn">📤 Export CSV</button>
+    <button class="btn alt small" id="importBtn">📥 Import</button>
+    <input type="file" id="importInput" accept=".json,.csv" style="display:none">
+  </div>
+
+  <div id="ordersList" style="margin-top:10px"></div>
+</div>
+
+<!-- SETTINGS TAB -->
+<div class="panel" data-panel="settings">
+  <div class="card">
+    <h3>① Anthropic API Key</h3>
+    <div class="key-status" id="keyStatus">Loading...</div>
+    <label>API Key (sk-ant-...)</label>
+    <input type="password" id="apiKeyInput" placeholder="sk-ant-...">
+    <div class="row">
+      <button class="btn green" id="saveKeyBtn">Save</button>
+      <button class="btn alt" id="testKeyBtn">Test</button>
+    </div>
+    <div class="row">
+      <button class="btn alt small" id="showKeyBtn">Show/Hide</button>
+      <button class="btn danger small" id="clearKeyBtn">Clear</button>
+    </div>
+    <div class="hint-text">
+      Get key at console.anthropic.com → Settings → API Keys.<br>
+      Stored only in your browser. Same key works in TCCC-RX, HAKOYA Crochet, and other HAKOYA apps.
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>② Model Preference</h3>
+    <select id="modelSelect">
+      <option value="claude-sonnet-4-6">Sonnet 4.6 (recommended, fast)</option>
+      <option value="claude-haiku-4-5-20251001">Haiku 4.5 (cheapest)</option>
+      <option value="claude-opus-4-7">Opus 4.7 (most accurate)</option>
+    </select>
+    <div class="hint-text">
+      Cost per screenshot:<br>
+      Haiku ~$0.001 · Sonnet ~$0.005 · Opus ~$0.025
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>③ Data</h3>
+    <div class="row">
+      <button class="btn gold small" id="exportAllBtn">📤 Export All (JSON)</button>
+      <button class="btn danger small" id="deleteAllBtn">🗑 Delete All</button>
+    </div>
+    <div class="hint-text">
+      All orders are stored in this browser only. Export regularly to keep a backup.
+    </div>
+  </div>
+</div>
+
+<div id="debugLog"></div>
+
+</main>
+
+<script>
+// ============================================================
+// CONFIG / CONSTANTS
+// ============================================================
+var KEY_STORAGE = 'hakoya_anthropic_key';
+var MODEL_STORAGE = 'hakoya_model_preference';
+var ORDERS_STORAGE = 'hakoya_orders_v4';
+
+var PAYMENT_METHODS = ['unpaid', 'cash', 'venmo', 'zelle', 'cashapp', 'check', 'other'];
+
+// ============================================================
+// LOGGING
+// ============================================================
+var debugLines = [];
+function log(msg) {
+  var ts = new Date().toLocaleTimeString();
+  debugLines.push(ts + ' · ' + msg);
+  var el = document.getElementById('debugLog');
+  if (el) el.textContent = debugLines.slice(-50).join('\n');
+  console.log('[HAKOYA]', msg);
+}
+
+function showStatus(msg, kind) {
+  var s = document.getElementById('status');
+  s.innerHTML = msg;
+  s.className = 'show ' + (kind || '');
+  log('STATUS: ' + msg.replace(/<[^>]+>/g, ''));
+}
+
+window.onerror = function(msg, src, line, col, err) {
+  showStatus('Error: ' + msg + ' (line ' + line + ')', 'error');
+  log('GLOBAL ERR: ' + msg);
+  return false;
+};
+
+log('App starting');
+
+// ============================================================
+// STATE
+// ============================================================
+var state = {
+  uploads: [],     // [{file, dataUrl, base64, mediaType, name}]
+  reviews: [],     // pending review (extracted orders not yet saved)
+  orders: []       // saved orders
+};
+
+// ============================================================
+// TABS
+// ============================================================
+document.querySelectorAll('.tab').forEach(function(btn) {
+  btn.onclick = function() {
+    var name = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(function(b) { b.classList.remove('active'); });
+    btn.classList.add('active');
+    document.querySelectorAll('.panel').forEach(function(p) { p.classList.remove('active'); });
+    document.querySelector('.panel[data-panel="' + name + '"]').classList.add('active');
+    if (name === 'orders') renderOrders();
+    if (name === 'review') renderReviews();
+    if (name === 'settings') renderSettings();
+  };
+});
+
+// ============================================================
+// API KEY MANAGEMENT
+// ============================================================
+function getApiKey() {
+  try { return localStorage.getItem(KEY_STORAGE) || ''; }
+  catch(e) { return ''; }
+}
+
+function getModel() {
+  try { return localStorage.getItem(MODEL_STORAGE) || 'claude-sonnet-4-6'; }
+  catch(e) { return 'claude-sonnet-4-6'; }
+}
+
+function maskKey(k) {
+  if (!k) return '';
+  if (k.length < 16) return '***';
+  return k.substring(0, 11) + '...' + k.substring(k.length - 6);
+}
+
+function renderSettings() {
+  var key = getApiKey();
+  var status = document.getElementById('keyStatus');
+  if (key) {
+    status.className = 'key-status ok';
+    status.innerHTML = '<strong>✓ Key saved</strong> · ' + maskKey(key);
+  } else {
+    status.className = 'key-status no';
+    status.innerHTML = '<strong>⚠ No API key</strong> · Required to process screenshots';
+  }
+  document.getElementById('modelSelect').value = getModel();
+}
+
+document.getElementById('saveKeyBtn').onclick = function() {
+  var k = document.getElementById('apiKeyInput').value.trim();
+  if (!k) { showStatus('Enter a key first', 'error'); return; }
+  if (!k.startsWith('sk-ant-')) {
+    showStatus('Warning: Anthropic keys usually start with sk-ant-', 'warn');
+  }
+  localStorage.setItem(KEY_STORAGE, k);
+  document.getElementById('apiKeyInput').value = '';
+  renderSettings();
+  showStatus('✓ Key saved · all HAKOYA apps will use this', 'ok');
+};
+
+document.getElementById('clearKeyBtn').onclick = function() {
+  if (confirm('Remove saved API key?')) {
+    localStorage.removeItem(KEY_STORAGE);
+    document.getElementById('apiKeyInput').value = '';
+    renderSettings();
+    showStatus('Key cleared', 'warn');
+  }
+};
+
+document.getElementById('showKeyBtn').onclick = function() {
+  var i = document.getElementById('apiKeyInput');
+  if (i.type === 'password') {
+    i.type = 'text';
+    if (!i.value) i.value = getApiKey();
+  } else {
+    i.type = 'password';
+  }
+};
+
+document.getElementById('modelSelect').onchange = function() {
+  localStorage.setItem(MODEL_STORAGE, this.value);
+  showStatus('Model set to ' + this.value, 'ok');
+};
+
+document.getElementById('testKeyBtn').onclick = function() {
+  var key = getApiKey();
+  if (!key) {
+    key = document.getElementById('apiKeyInput').value.trim();
+    if (!key) { showStatus('No key to test', 'error'); return; }
+  }
+  showStatus('<span class="spinner"></span>Testing key...', '');
+  fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: 'claude-haiku-4-5-20251001',
+      max_tokens: 10,
+      messages: [{role: 'user', content: 'Say OK'}]
+    })
+  })
+  .then(function(r) { return r.json().then(function(d) { return {status: r.status, data: d}; }); })
+  .then(function(res) {
+    if (res.status === 200) {
+      showStatus('✓ Key works · ' + ((res.data.content[0] && res.data.content[0].text) || ''), 'ok');
+    } else if (res.status === 401) {
+      showStatus('✗ Invalid API key', 'error');
+    } else {
+      showStatus('✗ Error ' + res.status + ': ' + (res.data.error && res.data.error.message || ''), 'error');
+    }
+  })
+  .catch(function(err) { showStatus('Network error: ' + err.message, 'error'); });
+};
+
+// ============================================================
+// FILE UPLOAD
+// ============================================================
+var dropZone = document.getElementById('dropZone');
+var fileInput = document.getElementById('fileInput');
+
+fileInput.onchange = function(e) {
+  handleFiles(e.target.files);
+};
+
+['dragover','dragenter'].forEach(function(ev) {
+  dropZone.addEventListener(ev, function(e) {
+    e.preventDefault();
+    dropZone.classList.add('dragover');
+  });
+});
+['dragleave','dragend','drop'].forEach(function(ev) {
+  dropZone.addEventListener(ev, function(e) {
+    e.preventDefault();
+    dropZone.classList.remove('dragover');
+  });
+});
+dropZone.addEventListener('drop', function(e) {
+  handleFiles(e.dataTransfer.files);
+});
+
+function handleFiles(files) {
+  if (!files || files.length === 0) return;
+  log('Files dropped: ' + files.length);
+  for (var i = 0; i < files.length; i++) {
+    (function(f) {
+      if (!f.type.startsWith('image/')) {
+        log('Skipped non-image: ' + f.name);
+        return;
+      }
+      var reader = new FileReader();
+      reader.onload = function(ev) {
+        var img = new Image();
+        img.onload = function() {
+          // Resize if too large
+          var MAX_DIM = 1568;
+          var dataUrl = ev.target.result;
+          var mediaType = 'image/jpeg';
+          var m = dataUrl.match(/^data:([^;]+);/);
+          if (m) mediaType = m[1];
+
+          if (img.width > MAX_DIM || img.height > MAX_DIM) {
+            var scale = Math.min(MAX_DIM / img.width, MAX_DIM / img.height);
+            var c = document.createElement('canvas');
+            c.width = Math.round(img.width * scale);
+            c.height = Math.round(img.height * scale);
+            var ctx = c.getContext('2d');
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.drawImage(img, 0, 0, c.width, c.height);
+            dataUrl = c.toDataURL('image/jpeg', 0.85);
+            mediaType = 'image/jpeg';
+            log('Resized ' + f.name + ' to ' + c.width + 'x' + c.height);
+          }
+
+          var base64 = dataUrl.substring(dataUrl.indexOf(',') + 1);
+          state.uploads.push({
+            file: f, dataUrl: dataUrl, base64: base64,
+            mediaType: mediaType, name: f.name
+          });
+          renderThumbs();
+        };
+        img.onerror = function() {
+          showStatus('Cannot read ' + f.name + ' (HEIC?). Try JPG/PNG', 'error');
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(f);
+    })(files[i]);
+  }
+}
+
+function renderThumbs() {
+  var div = document.getElementById('thumbs');
+  div.innerHTML = '';
+  state.uploads.forEach(function(u, idx) {
+    var t = document.createElement('div');
+    t.className = 'thumb';
+    t.style.backgroundImage = 'url("' + u.dataUrl + '")';
+    t.innerHTML = '<div class="x" data-idx="' + idx + '">×</div>';
+    div.appendChild(t);
+  });
+  div.querySelectorAll('.x').forEach(function(btn) {
+    btn.onclick = function() {
+      var idx = parseInt(btn.dataset.idx);
+      state.uploads.splice(idx, 1);
+      renderThumbs();
+      updateProcessButton();
+    };
+  });
+  document.getElementById('dropText').textContent =
+    state.uploads.length === 0
+      ? 'Tap to choose photos\n(or drag here)'
+      : '✓ ' + state.uploads.length + ' photo(s) loaded · tap to add more';
+  updateProcessButton();
+}
+
+function updateProcessButton() {
+  var btn = document.getElementById('processBtn');
+  btn.disabled = state.uploads.length === 0 || !getApiKey();
+  if (!getApiKey() && state.uploads.length > 0) {
+    btn.innerHTML = '⚠ Set API key in Settings first';
+  } else {
+    btn.innerHTML = '✦ Process All Screenshots ✦';
+  }
+}
+
+document.getElementById('clearBtn').onclick = function() {
+  state.uploads = [];
+  renderThumbs();
+};
+
+// ============================================================
+// PROCESS WITH CLAUDE VISION
+// ============================================================
+document.getElementById('processBtn').onclick = async function() {
+  if (state.uploads.length === 0) return;
+  var key = getApiKey();
+  if (!key) { showStatus('Set API key first', 'error'); return; }
+
+  var btn = document.getElementById('processBtn');
+  btn.disabled = true;
+
+  for (var i = 0; i < state.uploads.length; i++) {
+    btn.innerHTML = '<span class="spinner"></span>Processing ' + (i+1) + '/' + state.uploads.length + '...';
+    try {
+      var result = await extractOrder(state.uploads[i], key);
+      if (result) {
+        state.reviews.push(result);
+        log('Extracted: ' + (result.customer || '?') + ' / ' + (result.product || '?'));
+      }
+    } catch (err) {
+      log('Failed: ' + err.message);
+      showStatus('Error processing photo ' + (i+1) + ': ' + err.message, 'error');
+    }
+  }
+
+  state.uploads = [];
+  renderThumbs();
+  updateReviewCount();
+  showStatus('✓ Processed all screenshots · check Review tab', 'ok');
+
+  // Auto-switch to Review tab
+  document.querySelector('.tab[data-tab="review"]').click();
+
+  btn.disabled = false;
+  btn.innerHTML = '✦ Process All Screenshots ✦';
+};
+
+async function extractOrder(upload, key) {
+  var model = getModel();
+  var prompt = 'This is a screenshot from Facebook Marketplace or a similar messaging app. Extract order information.\n' +
+'\n' +
+'Respond ONLY with JSON in this exact format:\n' +
+'{\n' +
+'  "customer": "Customer name (just first name or full name)",\n' +
+'  "product": "What they ordered (e.g. mud table, potting bench, raised garden bed, cedar planter, chicken coop)",\n' +
+'  "price": 350,\n' +
+'  "date_promised": "2026-05-25",\n' +
+'  "phone": "210-555-1234",\n' +
+'  "email": "name@example.com",\n' +
+'  "address": "address if mentioned",\n' +
+'  "payment_method": "unpaid",\n' +
+'  "notes": "Any other relevant info: timing, custom requests, customer concerns"\n' +
+'}\n' +
+'\n' +
+'CRITICAL RULES:\n' +
+'- If a field is not visible/mentioned in the screenshot, use null (not empty string)\n' +
+'- price should be a number (no $ sign)\n' +
+'- date_promised in YYYY-MM-DD format if a date is mentioned\n' +
+'- payment_method: one of "unpaid", "cash", "venmo", "zelle", "cashapp", "check", "other"\n' +
+'- Default payment_method to "unpaid" unless explicitly mentioned as paid\n' +
+'- Customer name: extract from the message bubble or sender info\n' +
+'- product: identify what item is being ordered (HAKOYA makes cedar woodworking: planters, hutches, coops, mud tables, potting benches, raised garden beds)\n' +
+'- Respond with ONLY the JSON, no other text, no markdown fences';
+
+  var response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': key,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: model,
+      max_tokens: 800,
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'image', source: { type: 'base64', media_type: upload.mediaType, data: upload.base64 } },
+          { type: 'text', text: prompt }
+        ]
+      }]
+    })
+  });
+  var data = await response.json();
+  if (response.status !== 200) {
+    throw new Error('API ' + response.status + ': ' + (data.error && data.error.message || ''));
+  }
+  var text = '';
+  if (data.content) {
+    for (var i = 0; i < data.content.length; i++) {
+      if (data.content[i].type === 'text') text += data.content[i].text;
+    }
+  }
+  // Strip markdown if present
+  text = text.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim();
+  var parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch (e) {
+    var m = text.match(/\{[\s\S]*\}/);
+    if (m) parsed = JSON.parse(m[0]);
+    else throw new Error('Could not parse: ' + text.substring(0, 100));
+  }
+  // Attach metadata
+  parsed._id = 'tmp_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  parsed._screenshot = upload.dataUrl;
+  parsed._extracted_at = new Date().toISOString();
+  return parsed;
+}
+
+// ============================================================
+// REVIEW
+// ============================================================
+function updateReviewCount() {
+  document.getElementById('reviewCount').textContent = state.reviews.length;
+}
+
+function renderReviews() {
+  var div = document.getElementById('reviewList');
+  div.innerHTML = '';
+  if (state.reviews.length === 0) {
+    div.innerHTML = '<div class="empty"><div class="icon">·  ·  ·</div>No pending orders<br><small>Drop screenshots in Intake tab</small></div>';
+    document.getElementById('saveAllBtn').style.display = 'none';
+    return;
+  }
+  document.getElementById('saveAllBtn').style.display = '';
+
+  state.reviews.forEach(function(o, idx) {
+    var card = renderReviewCard(o, idx);
+    div.appendChild(card);
+  });
+}
+
+function renderReviewCard(o, idx) {
+  var card = document.createElement('div');
+  var hasBlanks = !o.customer || !o.product || !o.price;
+  card.className = 'order-card' + (hasBlanks ? ' has-blanks' : '');
+  card.innerHTML =
+    '<div class="head">' +
+      '<div class="customer">' + (o.customer || '<span style="color:#a83232">(name?)</span>') + '</div>' +
+      '<div class="amount">' + (o.price ? '$' + o.price : '<span style="color:#a83232">$?</span>') + '</div>' +
+    '</div>' +
+    fieldRow('customer', 'Name', o.customer, idx, 'text') +
+    fieldRow('product', 'Product', o.product, idx, 'text') +
+    fieldRow('price', 'Price', o.price, idx, 'number') +
+    fieldRow('date_promised', 'Date', o.date_promised, idx, 'date') +
+    fieldRow('phone', 'Phone', o.phone, idx, 'tel') +
+    fieldRow('email', 'Email', o.email, idx, 'email') +
+    fieldRow('address', 'Address', o.address, idx, 'text') +
+    fieldRow('payment_method', 'Payment', o.payment_method, idx, 'select') +
+    fieldRow('notes', 'Notes', o.notes, idx, 'textarea') +
+    '<div class="actions">' +
+      '<button class="btn green small save-one" data-idx="' + idx + '">💾 Save</button>' +
+      '<button class="btn alt small" data-idx="' + idx + '" data-act="screenshot">🖼 View</button>' +
+      '<button class="btn danger small" data-idx="' + idx + '" data-act="drop">🗑 Drop</button>' +
+    '</div>';
+
+  // Field change handlers
+  card.querySelectorAll('input, select, textarea').forEach(function(inp) {
+    inp.addEventListener('input', function() {
+      var field = inp.dataset.field;
+      var val = inp.value;
+      if (inp.type === 'number') val = val ? parseFloat(val) : null;
+      state.reviews[idx][field] = val || null;
+      // Toggle blank class
+      if (val) inp.classList.remove('blank');
+      else inp.classList.add('blank');
+    });
+  });
+
+  card.querySelector('.save-one').onclick = function() { saveReview(idx); };
+  card.querySelectorAll('[data-act="drop"]').forEach(function(b) {
+    b.onclick = function() {
+      if (confirm('Discard this order?')) {
+        state.reviews.splice(idx, 1);
+        renderReviews();
+        updateReviewCount();
+      }
+    };
+  });
+  card.querySelectorAll('[data-act="screenshot"]').forEach(function(b) {
+    b.onclick = function() {
+      if (state.reviews[idx]._screenshot) {
+        var w = window.open();
+        w.document.write('<img src="' + state.reviews[idx]._screenshot + '" style="max-width:100%">');
+      }
+    };
+  });
+
+  return card;
+}
+
+function fieldRow(field, label, value, idx, type) {
+  var blank = !value;
+  var val = value == null ? '' : value;
+  var inp;
+  if (type === 'select') {
+    inp = '<select data-field="' + field + '"' + (blank ? ' class="blank"' : '') + '>';
+    PAYMENT_METHODS.forEach(function(m) {
+      inp += '<option value="' + m + '"' + (m === val ? ' selected' : '') + '>' + m + '</option>';
+    });
+    inp += '</select>';
+  } else if (type === 'textarea') {
+    inp = '<textarea data-field="' + field + '"' + (blank ? ' class="blank"' : '') + '>' + val + '</textarea>';
+  } else {
+    inp = '<input type="' + type + '" data-field="' + field + '" value="' + (val === null ? '' : val).toString().replace(/"/g,'&quot;') + '"' + (blank ? ' class="blank"' : '') + '>';
+  }
+  return '<div class="field-row"><div class="lbl">' + label + '</div>' + inp + '</div>';
+}
+
+function saveReview(idx) {
+  var o = state.reviews[idx];
+  if (!o.customer || !o.product || !o.price) {
+    if (!confirm('Save with blank required fields (name/product/price)?')) return;
+  }
+  delete o._id;
+  delete o._screenshot;
+  o.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  o.saved_at = new Date().toISOString();
+  state.orders.unshift(o);
+  state.reviews.splice(idx, 1);
+  persistOrders();
+  renderReviews();
+  updateReviewCount();
+  showStatus('✓ Saved · ' + (o.customer || 'order'), 'ok');
+}
+
+document.getElementById('saveAllBtn').onclick = function() {
+  var count = state.reviews.length;
+  while (state.reviews.length > 0) {
+    var o = state.reviews.shift();
+    delete o._id;
+    delete o._screenshot;
+    o.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+    o.saved_at = new Date().toISOString();
+    state.orders.unshift(o);
+  }
+  persistOrders();
+  renderReviews();
+  updateReviewCount();
+  showStatus('✓ Saved ' + count + ' orders', 'ok');
+  document.querySelector('.tab[data-tab="orders"]').click();
+};
+
+// ============================================================
+// ORDERS (saved)
+// ============================================================
+function persistOrders() {
+  try {
+    localStorage.setItem(ORDERS_STORAGE, JSON.stringify(state.orders));
+    document.getElementById('ordersCount').textContent = state.orders.length;
+  } catch (e) {
+    showStatus('Storage error: ' + e.message, 'error');
+  }
+}
+
+function loadOrders() {
+  try {
+    state.orders = JSON.parse(localStorage.getItem(ORDERS_STORAGE) || '[]');
+    document.getElementById('ordersCount').textContent = state.orders.length;
+  } catch (e) {
+    state.orders = [];
+  }
+}
+
+function renderOrders() {
+  var div = document.getElementById('ordersList');
+  var filterText = document.getElementById('filterText').value.toLowerCase();
+  var filterStatus = document.getElementById('filterStatus').value;
+
+  // Compute stats
+  var totalRev = 0, paidRev = 0, pendingRev = 0;
+  state.orders.forEach(function(o) {
+    if (o.price) {
+      totalRev += parseFloat(o.price);
+      if (o.payment_method && o.payment_method !== 'unpaid') paidRev += parseFloat(o.price);
+      else pendingRev += parseFloat(o.price);
+    }
+  });
+  document.getElementById('statTotal').textContent = state.orders.length;
+  document.getElementById('statRevenue').textContent = '$' + totalRev.toFixed(0);
+  document.getElementById('statPaid').textContent = '$' + paidRev.toFixed(0);
+  document.getElementById('statPending').textContent = '$' + pendingRev.toFixed(0);
+
+  // Filter
+  var filtered = state.orders.filter(function(o) {
+    var paid = o.payment_method && o.payment_method !== 'unpaid';
+    if (filterStatus === 'paid' && !paid) return false;
+    if (filterStatus === 'unpaid' && paid) return false;
+    if (filterText) {
+      var s = (o.customer || '') + ' ' + (o.product || '') + ' ' + (o.notes || '');
+      if (s.toLowerCase().indexOf(filterText) < 0) return false;
+    }
+    return true;
+  });
+
+  div.innerHTML = '';
+  if (filtered.length === 0) {
+    div.innerHTML = '<div class="empty"><div class="icon">·  ·  ·</div>No orders yet<br><small>Process screenshots to add</small></div>';
+    return;
+  }
+
+  filtered.forEach(function(o, idx) {
+    var paid = o.payment_method && o.payment_method !== 'unpaid';
+    var card = document.createElement('div');
+    card.className = 'order-card saved' + (paid ? ' paid' : '');
+    card.style.position = 'relative';
+    var date = o.date_promised ? new Date(o.date_promised).toLocaleDateString() : '?';
+    card.innerHTML =
+      '<div class="head">' +
+        '<div class="customer">' + (o.customer || '?') + '</div>' +
+        '<div class="amount">' + (o.price ? '$' + o.price : '?') + '</div>' +
+      '</div>' +
+      '<div style="font-size:13px;margin-bottom:6px"><strong>' + (o.product || '?') + '</strong></div>' +
+      '<div style="font-size:11px;color:#666">📅 ' + date + ' · 💵 ' + (o.payment_method || 'unpaid') + (o.phone ? ' · 📞 ' + o.phone : '') + '</div>' +
+      (o.notes ? '<div style="font-size:11px;color:#666;margin-top:4px;font-style:italic">' + o.notes + '</div>' : '') +
+      '<div class="actions">' +
+        '<button class="btn green small" data-id="' + o.id + '" data-act="paid">💵 Mark Paid</button>' +
+        '<button class="btn alt small" data-id="' + o.id + '" data-act="edit">✏ Edit</button>' +
+        '<button class="btn danger small" data-id="' + o.id + '" data-act="del">🗑</button>' +
+      '</div>';
+
+    card.querySelectorAll('button').forEach(function(b) {
+      b.onclick = function() {
+        var id = b.dataset.id, act = b.dataset.act;
+        var ord = state.orders.find(function(x) { return x.id === id; });
+        if (!ord) return;
+        if (act === 'paid') {
+          var method = prompt('Payment method? (cash/venmo/zelle/cashapp/check/other)', 'cash');
+          if (method && PAYMENT_METHODS.indexOf(method) >= 0) {
+            ord.payment_method = method;
+            ord.paid_at = new Date().toISOString();
+            persistOrders();
+            renderOrders();
+          }
+        } else if (act === 'edit') {
+          // Move back to review for editing
+          ord._id = ord.id;
+          state.reviews.unshift(ord);
+          state.orders = state.orders.filter(function(x) { return x.id !== id; });
+          persistOrders();
+          updateReviewCount();
+          renderOrders();
+          document.querySelector('.tab[data-tab="review"]').click();
+        } else if (act === 'del') {
+          if (confirm('Delete order from ' + (ord.customer || 'unknown') + '?')) {
+            state.orders = state.orders.filter(function(x) { return x.id !== id; });
+            persistOrders();
+            renderOrders();
+          }
+        }
+      };
+    });
+
+    div.appendChild(card);
+  });
+}
+
+document.getElementById('filterText').oninput = renderOrders;
+document.getElementById('filterStatus').onchange = renderOrders;
+
+// ============================================================
+// EXPORT / IMPORT
+// ============================================================
+document.getElementById('exportCsvBtn').onclick = function() {
+  if (state.orders.length === 0) { showStatus('No orders to export', 'error'); return; }
+  var headers = ['id','customer','product','price','date_promised','phone','email','address','payment_method','notes','saved_at','paid_at'];
+  var csv = headers.join(',') + '\n';
+  state.orders.forEach(function(o) {
+    var row = headers.map(function(h) {
+      var v = o[h];
+      if (v == null) return '';
+      v = String(v).replace(/"/g, '""');
+      return '"' + v + '"';
+    }).join(',');
+    csv += row + '\n';
+  });
+  downloadFile(csv, 'hakoya_orders_' + Date.now() + '.csv', 'text/csv');
+};
+
+document.getElementById('exportAllBtn').onclick = function() {
+  var data = {version: 4, exported: new Date().toISOString(), orders: state.orders};
+  downloadFile(JSON.stringify(data, null, 2), 'hakoya_orders_' + Date.now() + '.json', 'application/json');
+};
+
+document.getElementById('importBtn').onclick = function() {
+  document.getElementById('importInput').click();
+};
+document.getElementById('importInput').onchange = function(e) {
+  var f = e.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      var data = JSON.parse(ev.target.result);
+      if (data.orders && Array.isArray(data.orders)) {
+        if (confirm('Import ' + data.orders.length + ' orders? (Existing ' + state.orders.length + ' will be merged)')) {
+          state.orders = data.orders.concat(state.orders);
+          persistOrders();
+          renderOrders();
+          showStatus('✓ Imported ' + data.orders.length + ' orders', 'ok');
+        }
+      }
+    } catch (err) {
+      showStatus('Import failed: ' + err.message, 'error');
+    }
+  };
+  reader.readAsText(f);
+};
+
+document.getElementById('deleteAllBtn').onclick = function() {
+  if (state.orders.length === 0) { showStatus('Nothing to delete', 'warn'); return; }
+  var conf = prompt('Type DELETE to remove all ' + state.orders.length + ' orders:');
+  if (conf === 'DELETE') {
+    state.orders = [];
+    persistOrders();
+    renderOrders();
+    showStatus('All orders deleted', 'warn');
+  }
+};
+
+function downloadFile(content, filename, mime) {
+  var blob = new Blob([content], {type: mime});
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+  showStatus('✓ Downloaded ' + filename, 'ok');
+}
+
+// ============================================================
+// DEBUG
+// ============================================================
+document.getElementById('debugBtn').onclick = function() {
+  var d = document.getElementById('debugLog');
+  d.className = d.className === 'show' ? '' : 'show';
+};
+
+// ============================================================
+// INIT
+// ============================================================
+loadOrders();
+renderSettings();
+updateProcessButton();
+log('App ready · ' + state.orders.length + ' orders loaded');
+</script>
+
+</body>
+</html>
