@@ -484,9 +484,15 @@
   <div class="filter-bar">
     <input type="text" id="filterText" placeholder="Search customer/product">
     <select id="filterStatus">
-      <option value="all">All</option>
-      <option value="unpaid">Unpaid</option>
-      <option value="paid">Paid</option>
+      <option value="active">Active (not cancelled)</option>
+      <option value="all">All including cancelled</option>
+      <option value="received">📥 Received</option>
+      <option value="completed">✅ Completed</option>
+      <option value="delivered">🚚 Delivered</option>
+      <option value="paid">💵 Paid</option>
+      <option value="cancelled">❌ Cancelled</option>
+      <option value="unpaid">💸 Unpaid (not yet paid)</option>
+      <option value="pending">⏳ Pending (not yet delivered)</option>
     </select>
   </div>
 
@@ -534,13 +540,20 @@
   </div>
 
   <div class="card">
-    <h3>③ Data</h3>
+    <h3>③ Data & Backup</h3>
+    <div id="backupStatus" style="background:white;border:1px solid #d4c4a8;padding:8px 10px;border-radius:3px;font-size:11px;margin-bottom:8px"></div>
     <div class="row">
-      <button class="btn gold small" id="exportAllBtn">📤 Export All (JSON)</button>
+      <button class="btn gold small" id="exportAllBtn">💾 Backup Now (JSON)</button>
+      <button class="btn alt small" id="importBtn2">📥 Restore</button>
+    </div>
+    <input type="file" id="importInput2" accept=".json" style="display:none">
+    <div class="row">
       <button class="btn danger small" id="deleteAllBtn">🗑 Delete All</button>
     </div>
     <div class="hint-text">
-      All orders are stored in this browser only. Export regularly to keep a backup.
+      <strong>⚠ Important:</strong> Data is stored only in this browser.<br>
+      iOS Safari may auto-delete after 7 days of inactivity.<br>
+      <strong>Backup regularly</strong> and save the JSON file to iCloud Drive or Google Drive.
     </div>
   </div>
 </div>
@@ -556,8 +569,23 @@
 var KEY_STORAGE = 'hakoya_anthropic_key';
 var MODEL_STORAGE = 'hakoya_model_preference';
 var ORDERS_STORAGE = 'hakoya_orders_v4';
+var BACKUP_REMINDER_KEY = 'hakoya_last_backup';
 
 var PAYMENT_METHODS = ['unpaid', 'cash', 'venmo', 'zelle', 'cashapp', 'check', 'other'];
+
+// Order workflow: Received → Completed → Delivered → Paid
+var STATUSES = [
+  {id: 'received',  label: 'Received',  ico: '📥', color: '#b8860b', desc: 'Order received'},
+  {id: 'completed', label: 'Completed', ico: '✅', color: '#7a8471', desc: 'Made/built'},
+  {id: 'delivered', label: 'Delivered', ico: '🚚', color: '#4a7c4a', desc: 'Picked up or shipped'},
+  {id: 'paid',      label: 'Paid',      ico: '💵', color: '#2c4a2c', desc: 'Payment received'},
+  {id: 'cancelled', label: 'Cancelled', ico: '❌', color: '#a83232', desc: 'Cancelled'}
+];
+
+function getStatus(id) {
+  for (var i = 0; i < STATUSES.length; i++) if (STATUSES[i].id === id) return STATUSES[i];
+  return STATUSES[0];
+}
 
 // ============================================================
 // LOGGING
@@ -641,6 +669,28 @@ function renderSettings() {
     status.innerHTML = '<strong>⚠ No API key</strong> · Required to process screenshots';
   }
   document.getElementById('modelSelect').value = getModel();
+
+  // Backup status
+  var backupEl = document.getElementById('backupStatus');
+  if (backupEl) {
+    var last = localStorage.getItem(BACKUP_REMINDER_KEY);
+    if (state.orders.length === 0) {
+      backupEl.innerHTML = '<span style="color:#888">No orders yet · no backup needed</span>';
+      backupEl.style.background = 'white';
+    } else if (last) {
+      var days = Math.round((Date.now() - parseInt(last)) / (24*60*60*1000));
+      var msg, color;
+      if (days <= 1) { msg = 'Backed up today'; color = '#4a7c4a'; backupEl.style.background = '#f0f7f0'; }
+      else if (days < 7) { msg = days + ' days since last backup'; color = '#b8860b'; backupEl.style.background = '#fdfaf0'; }
+      else { msg = '⚠ ' + days + ' days since last backup · BACK UP NOW'; color = '#a83232'; backupEl.style.background = '#fef0f0'; }
+      backupEl.innerHTML = '<strong style="color:' + color + '">' + msg + '</strong><br>' +
+        '<span style="font-size:10px;color:#666">' + state.orders.length + ' orders in this browser</span>';
+    } else {
+      backupEl.innerHTML = '<strong style="color:#a83232">⚠ Never backed up</strong><br>' +
+        '<span style="font-size:10px;color:#666">' + state.orders.length + ' orders · backup recommended</span>';
+      backupEl.style.background = '#fef0f0';
+    }
+  }
 }
 
 document.getElementById('saveKeyBtn').onclick = function() {
@@ -1062,6 +1112,9 @@ function saveReview(idx) {
   delete o._screenshot;
   o.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
   o.saved_at = new Date().toISOString();
+  // Initialize status to received with date
+  o.status = 'received';
+  o.date_received = o.date_received || new Date().toISOString().substring(0, 10);
   state.orders.unshift(o);
   state.reviews.splice(idx, 1);
   persistOrders();
@@ -1078,6 +1131,8 @@ document.getElementById('saveAllBtn').onclick = function() {
     delete o._screenshot;
     o.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
     o.saved_at = new Date().toISOString();
+    o.status = 'received';
+    o.date_received = o.date_received || new Date().toISOString().substring(0, 10);
     state.orders.unshift(o);
   }
   persistOrders();
@@ -1108,6 +1163,65 @@ function loadOrders() {
   }
 }
 
+// ============================================================
+// AUTO BACKUP (iOS Safari 7-day data loss protection)
+// ============================================================
+function autoBackupReminder() {
+  // Check last backup date
+  var last = localStorage.getItem(BACKUP_REMINDER_KEY);
+  var now = Date.now();
+  var DAY = 24 * 60 * 60 * 1000;
+  var daysSince = last ? (now - parseInt(last)) / DAY : 999;
+
+  if (state.orders.length === 0) return;
+
+  // Show banner if no backup in 3 days
+  var banner = document.getElementById('backupBanner');
+  if (daysSince > 3) {
+    if (!banner) {
+      banner = document.createElement('div');
+      banner.id = 'backupBanner';
+      banner.style.cssText = 'background:#fdfaf0;border:2px solid #b8860b;padding:10px 14px;border-radius:3px;margin-bottom:10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap';
+      banner.innerHTML =
+        '<div style="flex:1;font-size:12px"><strong style="color:#a83232">⚠ Backup Reminder</strong><br>' +
+        '<span style="font-size:10px">' +
+        (last ? Math.round(daysSince) + ' days since last backup' : 'Never backed up') +
+        ' · iOS Safari may auto-delete data after 7 days unused</span></div>' +
+        '<button class="btn small gold" onclick="quickBackup()" style="margin-top:0">💾 Backup Now</button>' +
+        '<button class="btn small alt" onclick="dismissBackup()" style="margin-top:0">Later</button>';
+      var main = document.querySelector('main');
+      main.insertBefore(banner, main.firstChild.nextSibling);
+    }
+  } else if (banner) {
+    banner.remove();
+  }
+}
+
+function quickBackup() {
+  var data = {
+    version: 4,
+    exported: new Date().toISOString(),
+    device: navigator.userAgent.substring(0, 50),
+    orders: state.orders
+  };
+  var date = new Date().toISOString().substring(0, 10);
+  downloadFile(JSON.stringify(data, null, 2), 'hakoya_backup_' + date + '.json', 'application/json');
+  localStorage.setItem(BACKUP_REMINDER_KEY, String(Date.now()));
+  showStatus('✓ Backup saved. Move to iCloud Drive / Google Drive for safety.', 'ok');
+  var banner = document.getElementById('backupBanner');
+  if (banner) banner.remove();
+}
+
+function dismissBackup() {
+  var banner = document.getElementById('backupBanner');
+  if (banner) banner.remove();
+  // Snooze for 1 day
+  localStorage.setItem(BACKUP_REMINDER_KEY, String(Date.now() - 2 * 24 * 60 * 60 * 1000));
+}
+
+window.quickBackup = quickBackup;
+window.dismissBackup = dismissBackup;
+
 function renderOrders() {
   var div = document.getElementById('ordersList');
   var filterText = document.getElementById('filterText').value.toLowerCase();
@@ -1115,23 +1229,33 @@ function renderOrders() {
 
   // Compute stats
   var totalRev = 0, paidRev = 0, pendingRev = 0;
+  var statusCounts = {received:0, completed:0, delivered:0, paid:0, cancelled:0};
   state.orders.forEach(function(o) {
-    if (o.price) {
+    var s = o.status || 'received';
+    statusCounts[s] = (statusCounts[s] || 0) + 1;
+    if (o.price && s !== 'cancelled') {
       totalRev += parseFloat(o.price);
-      if (o.payment_method && o.payment_method !== 'unpaid') paidRev += parseFloat(o.price);
+      if (s === 'paid') paidRev += parseFloat(o.price);
       else pendingRev += parseFloat(o.price);
     }
   });
-  document.getElementById('statTotal').textContent = state.orders.length;
+  var activeOrders = state.orders.length - statusCounts.cancelled;
+  document.getElementById('statTotal').innerHTML = activeOrders + '<div style="font-size:9px;color:#666;margin-top:2px">' +
+    '📥' + statusCounts.received + ' ✅' + statusCounts.completed + ' 🚚' + statusCounts.delivered + ' 💵' + statusCounts.paid + '</div>';
   document.getElementById('statRevenue').textContent = '$' + totalRev.toFixed(0);
   document.getElementById('statPaid').textContent = '$' + paidRev.toFixed(0);
   document.getElementById('statPending').textContent = '$' + pendingRev.toFixed(0);
 
   // Filter
   var filtered = state.orders.filter(function(o) {
-    var paid = o.payment_method && o.payment_method !== 'unpaid';
-    if (filterStatus === 'paid' && !paid) return false;
-    if (filterStatus === 'unpaid' && paid) return false;
+    var status = o.status || 'received';
+    if (filterStatus === 'active' && status === 'cancelled') return false;
+    if (filterStatus === 'all') { /* show everything */ }
+    else if (filterStatus === 'unpaid' && status === 'paid') return false;
+    else if (filterStatus === 'unpaid' && status === 'cancelled') return false;
+    else if (filterStatus === 'pending' && (status === 'delivered' || status === 'paid' || status === 'cancelled')) return false;
+    else if (filterStatus !== 'active' && filterStatus !== 'all' && filterStatus !== 'unpaid' && filterStatus !== 'pending' && status !== filterStatus) return false;
+
     if (filterText) {
       var s = (o.customer || '') + ' ' + (o.product || '') + ' ' + (o.notes || '');
       if (s.toLowerCase().indexOf(filterText) < 0) return false;
@@ -1147,26 +1271,70 @@ function renderOrders() {
 
   filtered.forEach(function(o, idx) {
     var paid = o.payment_method && o.payment_method !== 'unpaid';
+    var status = o.status || 'received';
+    var statusInfo = getStatus(status);
     var card = document.createElement('div');
-    card.className = 'order-card saved' + (paid ? ' paid' : '');
+    card.className = 'order-card saved status-' + status;
     card.style.position = 'relative';
-    var date = o.date_promised ? new Date(o.date_promised).toLocaleDateString() : '?';
-    var orderDate = o.date_received ? new Date(o.date_received).toLocaleDateString() : null;
+    card.style.borderLeftColor = statusInfo.color;
+    card.style.borderLeftWidth = '4px';
+
+    var orderDate = o.date_received ? new Date(o.date_received).toLocaleDateString() : '?';
+    var promisedDate = o.date_promised ? new Date(o.date_promised).toLocaleDateString() : null;
+    var completedDate = o.date_completed ? new Date(o.date_completed).toLocaleDateString() : null;
+    var deliveredDate = o.date_delivered ? new Date(o.date_delivered).toLocaleDateString() : null;
+    var paidDate = o.date_paid ? new Date(o.date_paid).toLocaleDateString() : null;
+
+    // Build progress timeline
+    var timeline = '<div style="display:flex;gap:2px;margin:6px 0;font-size:9px;flex-wrap:wrap">';
+    var steps = ['received', 'completed', 'delivered', 'paid'];
+    var currentIdx = steps.indexOf(status);
+    if (status === 'cancelled') currentIdx = -1;
+    steps.forEach(function(s, si) {
+      var sInfo = getStatus(s);
+      var done = si <= currentIdx;
+      var date = o['date_' + s];
+      timeline += '<div style="flex:1;padding:4px;text-align:center;background:' +
+        (done ? sInfo.color : '#eee') + ';color:' + (done ? 'white' : '#999') +
+        ';border-radius:2px;min-width:60px">' +
+        sInfo.ico + ' ' + sInfo.label +
+        (date ? '<br><span style="font-size:8px;opacity:0.8">' + new Date(date).toLocaleDateString() + '</span>' : '') +
+        '</div>';
+    });
+    timeline += '</div>';
+
+    // Next action button
+    var nextBtn = '';
+    if (status === 'received') {
+      nextBtn = '<button class="btn small" style="background:' + getStatus('completed').color + ';color:white;border:none" data-id="' + o.id + '" data-act="advance" data-to="completed">✅ Mark Completed</button>';
+    } else if (status === 'completed') {
+      nextBtn = '<button class="btn small" style="background:' + getStatus('delivered').color + ';color:white;border:none" data-id="' + o.id + '" data-act="advance" data-to="delivered">🚚 Mark Delivered</button>';
+    } else if (status === 'delivered') {
+      nextBtn = '<button class="btn small" style="background:' + getStatus('paid').color + ';color:white;border:none" data-id="' + o.id + '" data-act="advance" data-to="paid">💵 Mark Paid</button>';
+    } else if (status === 'paid') {
+      nextBtn = '<span style="padding:6px 10px;font-size:10px;color:#4a7c4a;font-weight:600">✓ Complete</span>';
+    } else if (status === 'cancelled') {
+      nextBtn = '<button class="btn small" data-id="' + o.id + '" data-act="restore">↶ Restore</button>';
+    }
+
     card.innerHTML =
       '<div class="head">' +
         '<div class="customer">' + (o.customer || '?') + '</div>' +
         '<div class="amount">' + (o.price ? '$' + o.price : '?') + '</div>' +
       '</div>' +
-      '<div style="font-size:13px;margin-bottom:6px"><strong>' + (o.product || '?') + '</strong></div>' +
+      '<div style="font-size:13px;margin-bottom:4px"><strong>' + (o.product || '?') + '</strong></div>' +
+      timeline +
       '<div style="font-size:11px;color:#666">' +
-        (orderDate ? '📥 ' + orderDate + ' · ' : '') +
-        '📅 ' + date + ' · 💵 ' + (o.payment_method || 'unpaid') +
+        '📥 ' + orderDate +
+        (promisedDate ? ' · 🎯 ' + promisedDate : '') +
         (o.phone ? ' · 📞 ' + o.phone : '') +
+        ' · 💵 ' + (o.payment_method || 'unpaid') +
       '</div>' +
       (o.notes ? '<div style="font-size:11px;color:#666;margin-top:4px;font-style:italic">' + o.notes + '</div>' : '') +
       '<div class="actions">' +
-        '<button class="btn green small" data-id="' + o.id + '" data-act="paid">💵 Mark Paid</button>' +
+        nextBtn +
         '<button class="btn alt small" data-id="' + o.id + '" data-act="edit">✏ Edit</button>' +
+        (status !== 'cancelled' ? '<button class="btn danger small" data-id="' + o.id + '" data-act="cancel">✕ Cancel</button>' : '') +
         '<button class="btn danger small" data-id="' + o.id + '" data-act="del">🗑</button>' +
       '</div>';
 
@@ -1175,16 +1343,33 @@ function renderOrders() {
         var id = b.dataset.id, act = b.dataset.act;
         var ord = state.orders.find(function(x) { return x.id === id; });
         if (!ord) return;
-        if (act === 'paid') {
-          var method = prompt('Payment method? (cash/venmo/zelle/cashapp/check/other)', 'cash');
-          if (method && PAYMENT_METHODS.indexOf(method) >= 0) {
-            ord.payment_method = method;
-            ord.paid_at = new Date().toISOString();
+        if (act === 'advance') {
+          var newStatus = b.dataset.to;
+          ord.status = newStatus;
+          ord['date_' + newStatus] = new Date().toISOString().substring(0, 10);
+          // If marking paid, ask payment method
+          if (newStatus === 'paid' && (!ord.payment_method || ord.payment_method === 'unpaid')) {
+            var method = prompt('Payment method? (cash/venmo/zelle/cashapp/check/other)', 'cash');
+            if (method && PAYMENT_METHODS.indexOf(method) >= 0) {
+              ord.payment_method = method;
+            }
+          }
+          persistOrders();
+          renderOrders();
+          autoBackupReminder();
+        } else if (act === 'cancel') {
+          if (confirm('Cancel order from ' + (ord.customer || 'unknown') + '?')) {
+            ord.status = 'cancelled';
+            ord.date_cancelled = new Date().toISOString().substring(0, 10);
             persistOrders();
             renderOrders();
           }
+        } else if (act === 'restore') {
+          ord.status = 'received';
+          delete ord.date_cancelled;
+          persistOrders();
+          renderOrders();
         } else if (act === 'edit') {
-          // Move back to review for editing
           ord._id = ord.id;
           state.reviews.unshift(ord);
           state.orders = state.orders.filter(function(x) { return x.id !== id; });
@@ -1193,7 +1378,7 @@ function renderOrders() {
           renderOrders();
           document.querySelector('.tab[data-tab="review"]').click();
         } else if (act === 'del') {
-          if (confirm('Delete order from ' + (ord.customer || 'unknown') + '?')) {
+          if (confirm('PERMANENTLY delete order from ' + (ord.customer || 'unknown') + '?')) {
             state.orders = state.orders.filter(function(x) { return x.id !== id; });
             persistOrders();
             renderOrders();
@@ -1214,7 +1399,7 @@ document.getElementById('filterStatus').onchange = renderOrders;
 // ============================================================
 document.getElementById('exportCsvBtn').onclick = function() {
   if (state.orders.length === 0) { showStatus('No orders to export', 'error'); return; }
-  var headers = ['id','customer','product','price','date_received','date_promised','phone','email','address','payment_method','notes','saved_at','paid_at'];
+  var headers = ['id','customer','product','price','status','date_received','date_promised','date_completed','date_delivered','date_paid','phone','email','address','payment_method','notes','saved_at'];
   var csv = headers.join(',') + '\n';
   state.orders.forEach(function(o) {
     var row = headers.map(function(h) {
@@ -1229,8 +1414,33 @@ document.getElementById('exportCsvBtn').onclick = function() {
 };
 
 document.getElementById('exportAllBtn').onclick = function() {
-  var data = {version: 4, exported: new Date().toISOString(), orders: state.orders};
-  downloadFile(JSON.stringify(data, null, 2), 'hakoya_orders_' + Date.now() + '.json', 'application/json');
+  quickBackup();
+};
+
+document.getElementById('importBtn2').onclick = function() {
+  document.getElementById('importInput2').click();
+};
+document.getElementById('importInput2').onchange = function(e) {
+  var f = e.target.files[0];
+  if (!f) return;
+  var reader = new FileReader();
+  reader.onload = function(ev) {
+    try {
+      var data = JSON.parse(ev.target.result);
+      if (data.orders && Array.isArray(data.orders)) {
+        if (confirm('Restore ' + data.orders.length + ' orders? (Existing ' + state.orders.length + ' will be merged)')) {
+          state.orders = data.orders.concat(state.orders);
+          persistOrders();
+          renderOrders();
+          renderSettings();
+          showStatus('✓ Restored ' + data.orders.length + ' orders', 'ok');
+        }
+      }
+    } catch (err) {
+      showStatus('Restore failed: ' + err.message, 'error');
+    }
+  };
+  reader.readAsText(f);
 };
 
 document.getElementById('importBtn').onclick = function() {
@@ -1296,6 +1506,7 @@ document.getElementById('debugBtn').onclick = function() {
 loadOrders();
 renderSettings();
 updateProcessButton();
+autoBackupReminder();
 log('App ready · ' + state.orders.length + ' orders loaded');
 </script>
 
