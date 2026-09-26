@@ -677,6 +677,22 @@ function getStatus(id) {
   return STATUSES[0];
 }
 
+// Escape untrusted text (order data comes from AI-read screenshots) before
+// inserting into innerHTML — prevents broken layout / script injection.
+function esc(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Defensive price parse: one malformed price must not NaN-poison totals
+function numPrice(o) {
+  var p = parseFloat(o.price);
+  return isNaN(p) ? 0 : p;
+}
+
 // ============================================================
 // LOGGING
 // ============================================================
@@ -764,6 +780,17 @@ function dbDelete(id) {
     var store = tx.objectStore(STORE_NAME);
     var req = store.delete(id);
     req.onsuccess = function() { resolve(); };
+    req.onerror = function() { reject(req.error); };
+  });
+}
+
+function dbGet(id) {
+  return new Promise(function(resolve, reject) {
+    if (!db) return reject(new Error('DB not open'));
+    var tx = db.transaction(STORE_NAME, 'readonly');
+    var store = tx.objectStore(STORE_NAME);
+    var req = store.get(id);
+    req.onsuccess = function() { resolve(req.result || null); };
     req.onerror = function() { reject(req.error); };
   });
 }
@@ -937,9 +964,10 @@ dropZone.addEventListener('drop', function(e) { handleFiles(e.dataTransfer.files
 
 function handleFiles(files) {
   if (!files || files.length === 0) return;
+  var skipped = 0;
   for (var i = 0; i < files.length; i++) {
     (function(f) {
-      if (!f.type.startsWith('image/')) return;
+      if (!f.type.startsWith('image/')) { skipped++; return; }
       var reader = new FileReader();
       reader.onload = function(ev) {
         var img = new Image();
@@ -977,6 +1005,7 @@ function handleFiles(files) {
       reader.readAsDataURL(f);
     })(files[i]);
   }
+  if (skipped > 0) showStatus('Skipped ' + skipped + ' non-image file(s)', 'warn');
 }
 
 function renderThumbs() {
@@ -1028,6 +1057,7 @@ document.getElementById('processBtn').onclick = async function() {
   var btn = document.getElementById('processBtn');
   btn.disabled = true;
 
+  var failed = [];
   for (var i = 0; i < state.uploads.length; i++) {
     btn.innerHTML = '<span class="spinner"></span>Processing ' + (i+1) + '/' + state.uploads.length;
     try {
@@ -1035,15 +1065,19 @@ document.getElementById('processBtn').onclick = async function() {
       if (result) state.reviews.push(result);
     } catch (err) {
       log('Failed photo ' + (i+1) + ': ' + err.message);
-      showStatus('Error on photo ' + (i+1) + ': ' + err.message, 'error');
+      failed.push(state.uploads[i]);
     }
   }
 
-  state.uploads = [];
+  state.uploads = failed;
   renderThumbs();
   updateReviewCount();
-  showStatus('✓ Processed all · check Review tab', 'ok');
-  document.querySelector('.tab[data-tab="review"]').click();
+  if (failed.length === 0) {
+    showStatus('✓ Processed all · check Review tab', 'ok');
+    document.querySelector('.tab[data-tab="review"]').click();
+  } else {
+    showStatus('⚠ ' + failed.length + ' photo(s) failed · kept above for retry', 'error');
+  }
 
   btn.disabled = false;
   btn.innerHTML = '✦ Process All Screenshots ✦';
@@ -1121,8 +1155,8 @@ function renderReviews() {
     card.className = 'order-card' + (hasBlanks ? ' has-blanks' : '');
     card.innerHTML =
       '<div class="head">' +
-        '<div class="customer">' + (o.customer || '<span style="color:#a83232">(name?)</span>') + '</div>' +
-        '<div class="amount">' + (o.price ? '$' + o.price : '<span style="color:#a83232">$?</span>') + '</div>' +
+        '<div class="customer">' + (o.customer ? esc(o.customer) : '<span style="color:#a83232">(name?)</span>') + '</div>' +
+        '<div class="amount">' + (o.price ? '$' + esc(o.price) : '<span style="color:#a83232">$?</span>') + '</div>' +
       '</div>' +
       fieldRow('customer', 'Name', o.customer, 'text') +
       fieldRow('product', 'Product', o.product, 'text') +
@@ -1152,12 +1186,24 @@ function renderReviews() {
     });
 
     card.querySelectorAll('button').forEach(function(b) {
-      b.onclick = function() {
+      b.onclick = async function() {
         var act = b.dataset.act;
         if (act === 'save') saveReview(idx);
         else if (act === 'drop') {
+          var r = state.reviews[idx];
           if (confirm('Discard?')) {
             state.reviews.splice(idx, 1);
+            if (r._editingId) {
+              // Was editing an existing order: restore the untouched original
+              try {
+                var orig = await dbGet(r._editingId);
+                if (orig) {
+                  state.orders.unshift(orig);
+                  updateOrdersCount();
+                  renderOrders();
+                }
+              } catch (err) { log('Restore after discard failed: ' + err.message); }
+            }
             renderReviews();
             updateReviewCount();
           }
@@ -1185,11 +1231,21 @@ function fieldRow(field, label, value, type) {
     });
     inp += '</select>';
   } else if (type === 'textarea') {
-    inp = '<textarea data-field="' + field + '"' + (blank ? ' class="blank"' : '') + '>' + val + '</textarea>';
+    inp = '<textarea data-field="' + field + '"' + (blank ? ' class="blank"' : '') + '>' + esc(val) + '</textarea>';
   } else {
-    inp = '<input type="' + type + '" data-field="' + field + '" value="' + String(val).replace(/"/g,'&quot;') + '"' + (blank ? ' class="blank"' : '') + '>';
+    inp = '<input type="' + type + '" data-field="' + field + '" value="' + esc(val) + '"' + (blank ? ' class="blank"' : '') + '>';
   }
   return '<div class="field-row"><div class="lbl">' + label + '</div>' + inp + '</div>';
+}
+
+// Copy a review into a clean order object, dropping temp-only keys (_id,
+// _editingId, _screenshot) so they never get persisted to IndexedDB.
+function stripReview(o) {
+  var c = {};
+  for (var k in o) {
+    if (o.hasOwnProperty(k) && k.charAt(0) !== '_') c[k] = o[k];
+  }
+  return c;
 }
 
 async function saveReview(idx) {
@@ -1197,39 +1253,57 @@ async function saveReview(idx) {
   if (!o.customer || !o.product || !o.price) {
     if (!confirm('Save with blank fields?')) return;
   }
-  delete o._id;
-  delete o._screenshot;
-  o.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
-  o.saved_at = new Date().toISOString();
-  o.status = 'received';
-  o.date_received = o.date_received || new Date().toISOString().substring(0, 10);
-  state.orders.unshift(o);
+  var oldId = o._editingId || null;
+  var clean = stripReview(o);
+  clean.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
+  clean.saved_at = new Date().toISOString();
+  clean.status = 'received';
+  clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
+  try {
+    await dbPut(clean);
+    if (oldId) await dbDelete(oldId);
+  } catch (err) {
+    showStatus('Save failed: ' + err.message + ' · kept in Review', 'error');
+    log('Save failed: ' + err.message);
+    return;
+  }
+  state.orders.unshift(clean);
   state.reviews.splice(idx, 1);
-  await dbPut(o);
   updateOrdersCount();
   renderReviews();
   updateReviewCount();
-  showStatus('✓ Saved · ' + (o.customer || 'order'), 'ok');
+  showStatus('✓ Saved · ' + (clean.customer || 'order'), 'ok');
 }
 
 document.getElementById('saveAllBtn').onclick = async function() {
-  var count = state.reviews.length;
-  for (var i = 0; i < count; i++) {
+  var saved = 0, failed = 0;
+  for (var i = state.reviews.length - 1; i >= 0; i--) {
     var o = state.reviews[i];
-    delete o._id;
-    delete o._screenshot;
-    o.id = 'o_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5);
-    o.saved_at = new Date().toISOString();
-    o.status = 'received';
-    o.date_received = o.date_received || new Date().toISOString().substring(0, 10);
-    state.orders.unshift(o);
-    await dbPut(o);
+    var oldId = o._editingId || null;
+    var clean = stripReview(o);
+    clean.id = 'o_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5);
+    clean.saved_at = new Date().toISOString();
+    clean.status = 'received';
+    clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
+    try {
+      await dbPut(clean);
+      if (oldId) await dbDelete(oldId);
+      state.orders.unshift(clean);
+      state.reviews.splice(i, 1);
+      saved++;
+    } catch (err) {
+      failed++;
+      log('Save failed for review ' + i + ': ' + err.message);
+    }
   }
-  state.reviews = [];
   updateOrdersCount();
   renderReviews();
   updateReviewCount();
-  showStatus('✓ Saved ' + count + ' orders', 'ok');
+  if (failed > 0) {
+    showStatus('⚠ Saved ' + saved + ' · ' + failed + ' failed (kept in Review)', 'error');
+  } else {
+    showStatus('✓ Saved ' + saved + ' orders', 'ok');
+  }
   document.querySelector('.tab[data-tab="orders"]').click();
 };
 
@@ -1251,7 +1325,7 @@ function renderOrders() {
   state.orders.forEach(function(o) {
     var s = o.status || 'received';
     counts[s] = (counts[s] || 0) + 1;
-    if (s !== 'cancelled' && o.price) activeRev += parseFloat(o.price);
+    if (s !== 'cancelled' && o.price) activeRev += numPrice(o);
   });
   var active = state.orders.length - counts.cancelled;
   document.getElementById('statActive').textContent = active;
@@ -1324,17 +1398,17 @@ function renderOrders() {
 
     card.innerHTML =
       '<div class="head">' +
-        '<div class="customer">' + (o.customer || '?') + '</div>' +
-        '<div class="amount">' + (o.price ? '$' + o.price : '?') + '</div>' +
+        '<div class="customer">' + esc(o.customer || '?') + '</div>' +
+        '<div class="amount">' + (o.price ? '$' + esc(o.price) : '?') + '</div>' +
       '</div>' +
-      '<div class="product"><strong>' + (o.product || '?') + '</strong></div>' +
+      '<div class="product"><strong>' + esc(o.product || '?') + '</strong></div>' +
       timeline +
       '<div class="meta">📥 ' + orderDate +
         (promisedDate ? ' · 🎯 promised ' + promisedDate : '') +
-        ' · 💳 ' + (o.payment_method || 'unpaid') +
-        (o.phone ? ' · 📞 ' + o.phone : '') +
+        ' · 💳 ' + esc(o.payment_method || 'unpaid') +
+        (o.phone ? ' · 📞 ' + esc(o.phone) : '') +
       '</div>' +
-      (o.notes ? '<div class="notes">' + o.notes + '</div>' : '') +
+      (o.notes ? '<div class="notes">' + esc(o.notes) + '</div>' : '') +
       actionsHtml;
 
     card.querySelectorAll('button').forEach(function(b) {
@@ -1379,10 +1453,12 @@ async function handleOrderAction(id, act, to) {
     renderOrders();
     showStatus('Restored', 'ok');
   } else if (act === 'edit') {
-    ord._id = ord.id;
-    state.reviews.unshift(ord);
+    // Edit on a deep copy; the original stays in IndexedDB until the edit is
+    // re-saved (discarding the review restores it instead of losing it).
+    var copy = JSON.parse(JSON.stringify(ord));
+    copy._editingId = ord.id;
+    state.reviews.unshift(copy);
     state.orders = state.orders.filter(function(x) { return x.id !== id; });
-    await dbDelete(id);
     updateOrdersCount();
     updateReviewCount();
     renderOrders();
@@ -1409,14 +1485,14 @@ function renderSales() {
     return ['received','completed','delivered'].indexOf(o.status) >= 0 && o.price;
   });
 
-  var totalPaid = paidOrders.reduce(function(s, o) { return s + parseFloat(o.price); }, 0);
-  var totalProgress = inProgress.reduce(function(s, o) { return s + parseFloat(o.price); }, 0);
+  var totalPaid = paidOrders.reduce(function(s, o) { return s + numPrice(o); }, 0);
+  var totalProgress = inProgress.reduce(function(s, o) { return s + numPrice(o); }, 0);
 
   var thisYear = new Date().getFullYear();
   var yearTotal = paidOrders.filter(function(o) {
     var d = o.date_paid || o.date_received;
     return d && d.substring(0,4) === String(thisYear);
-  }).reduce(function(s, o) { return s + parseFloat(o.price); }, 0);
+  }).reduce(function(s, o) { return s + numPrice(o); }, 0);
 
   document.getElementById('salesPaid').textContent = '$' + totalPaid.toFixed(0);
   document.getElementById('salesPaidCount').textContent = paidOrders.length + ' orders';
@@ -1441,7 +1517,7 @@ function renderSales() {
     if (!d) return;
     var key = d.substring(0, 7);
     var m = months.find(function(x) { return x.key === key; });
-    if (m) m.total += parseFloat(o.price);
+    if (m) m.total += numPrice(o);
   });
   var maxTotal = Math.max.apply(null, months.map(function(m) { return m.total; }).concat([1]));
   months.forEach(function(m) {
@@ -1461,7 +1537,7 @@ function renderSales() {
     var p = (o.product || 'unspecified').toLowerCase().trim();
     if (!byProduct[p]) byProduct[p] = {count: 0, total: 0};
     byProduct[p].count++;
-    byProduct[p].total += parseFloat(o.price);
+    byProduct[p].total += numPrice(o);
   });
   var productList = Object.keys(byProduct).sort(function(a, b) {
     return byProduct[b].total - byProduct[a].total;
@@ -1470,7 +1546,7 @@ function renderSales() {
   byProductDiv.innerHTML = productList.length === 0
     ? '<div style="color:#888;font-size:11px">No paid orders yet</div>'
     : productList.map(function(p) {
-        return '<div class="product-row"><span class="name">' + p +
+        return '<div class="product-row"><span class="name">' + esc(p) +
           '<span class="ct">(' + byProduct[p].count + ')</span></span>' +
           '<span class="amt">$' + byProduct[p].total.toFixed(0) + '</span></div>';
       }).join('');
@@ -1481,14 +1557,14 @@ function renderSales() {
     var p = o.payment_method || 'unspecified';
     if (!byPay[p]) byPay[p] = {count: 0, total: 0};
     byPay[p].count++;
-    byPay[p].total += parseFloat(o.price);
+    byPay[p].total += numPrice(o);
   });
   var payList = Object.keys(byPay).sort(function(a, b) { return byPay[b].total - byPay[a].total; });
   var byPayDiv = document.getElementById('byPayment');
   byPayDiv.innerHTML = payList.length === 0
     ? '<div style="color:#888;font-size:11px">No paid orders yet</div>'
     : payList.map(function(p) {
-        return '<div class="product-row"><span class="name">💳 ' + p +
+        return '<div class="product-row"><span class="name">💳 ' + esc(p) +
           '<span class="ct">(' + byPay[p].count + ')</span></span>' +
           '<span class="amt">$' + byPay[p].total.toFixed(0) + '</span></div>';
       }).join('');
