@@ -1257,7 +1257,8 @@ async function saveReview(idx) {
   var clean = stripReview(o);
   clean.id = 'o_' + Date.now() + '_' + Math.random().toString(36).substr(2, 5);
   clean.saved_at = new Date().toISOString();
-  clean.status = 'received';
+  // Editing an existing order keeps its progress (paid, delivered, ...)
+  clean.status = (oldId && clean.status) ? clean.status : 'received';
   clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
   try {
     await dbPut(clean);
@@ -1283,7 +1284,7 @@ document.getElementById('saveAllBtn').onclick = async function() {
     var clean = stripReview(o);
     clean.id = 'o_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5);
     clean.saved_at = new Date().toISOString();
-    clean.status = 'received';
+    clean.status = (oldId && clean.status) ? clean.status : 'received';
     clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
     try {
       await dbPut(clean);
