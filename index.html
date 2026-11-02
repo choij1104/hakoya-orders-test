@@ -1620,6 +1620,16 @@ document.getElementById('exportJsonBtn').onclick = function() {
   downloadFile(JSON.stringify(data, null, 2), 'hakoya_backup_' + new Date().toISOString().substring(0,10) + '.json', 'application/json');
 };
 
+// Newest order first: by order date (date_received), then by save time.
+// Sorting by save time alone put restored/imported old orders on top.
+function sortOrdersNewestFirst() {
+  state.orders.sort(function(a, b) {
+    var d = (b.date_received || '').localeCompare(a.date_received || '');
+    if (d !== 0) return d;
+    return (b.saved_at || '').localeCompare(a.saved_at || '');
+  });
+}
+
 document.getElementById('restoreBtn').onclick = function() {
   document.getElementById('restoreInput').click();
 };
@@ -1643,6 +1653,7 @@ document.getElementById('restoreInput').onchange = function(e) {
             added++;
           }
         }
+        sortOrdersNewestFirst();
         updateOrdersCount();
         renderOrders();
         renderSettings();
@@ -1697,9 +1708,7 @@ async function init() {
     var migrated = await migrateLocalStorage();
     if (migrated > 0) showStatus('✓ Migrated ' + migrated + ' orders from old storage', 'ok');
     state.orders = await dbGetAll();
-    state.orders.sort(function(a, b) {
-      return (b.saved_at || '').localeCompare(a.saved_at || '');
-    });
+    sortOrdersNewestFirst();
     log('Loaded ' + state.orders.length + ' orders from IndexedDB');
     updateOrdersCount();
     updateProcessButton();
