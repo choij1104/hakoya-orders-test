@@ -1,0 +1,36 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    // members/{uid} = {role: 'owner' | 'staff'}; written only from the Firebase console.
+    function role() {
+      return request.auth == null ? null
+        : get(/databases/$(db)/documents/members/$(request.auth.uid)).data.role;
+    }
+    function stamped() {
+      return request.resource.data.updated_by == request.auth.token.email
+        && request.resource.data.updated_at == request.time;
+    }
+    function changed() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+    function step(from, to, dateKey) {
+      return resource.data.status == from && request.resource.data.status == to
+        && changed().hasOnly(['status', dateKey, 'updated_by', 'updated_at'])
+        && request.resource.data[dateKey] is string
+        && request.resource.data[dateKey].size() == 10;
+    }
+    match /members/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+    match /orders/{id} {
+      allow read: if role() in ['owner', 'staff'];
+      allow create: if role() == 'owner' && stamped() && request.resource.data.id == id;
+      allow delete: if role() == 'owner';
+      allow update: if stamped() && request.resource.data.id == id
+        && (role() == 'owner'
+          || (role() == 'staff'
+            && (step('received', 'completed', 'date_completed')
+              || step('completed', 'delivered', 'date_delivered'))));
+    }
+  }
+}

@@ -464,6 +464,7 @@ input.blank { background: #fef0f0; border-color: #a83232; }
   white-space: pre-wrap;
 }
 #debugLog.show { display: block; }
+body.staff .owner-only { display: none !important; }
 </style>
 </head>
 <body>
@@ -475,8 +476,8 @@ input.blank { background: #fef0f0; border-color: #a83232; }
 </header>
 
 <div class="tabs">
-  <button class="tab active" data-tab="intake">Intake</button>
-  <button class="tab" data-tab="review">Review <span class="count" id="reviewCount">0</span></button>
+  <button class="tab active owner-only" data-tab="intake">Intake</button>
+  <button class="tab owner-only" data-tab="review">Review <span class="count" id="reviewCount">0</span></button>
   <button class="tab" data-tab="orders">Orders <span class="count" id="ordersCount">0</span></button>
   <button class="tab" data-tab="sales">$ Sales</button>
   <button class="tab" data-tab="settings">⚙</button>
@@ -605,6 +606,20 @@ input.blank { background: #fef0f0; border-color: #a83232; }
 <!-- SETTINGS -->
 <div class="panel" data-panel="settings">
   <div class="card">
+    <h3>👪 Family Sharing</h3>
+    <div class="key-status" id="famStatus">Off</div>
+    <div id="famLogin" style="display:none">
+      <label>ID (email)</label>
+      <input type="email" id="famEmail" autocomplete="username" autocapitalize="none">
+      <label>Password</label>
+      <input type="password" id="famPw" autocomplete="current-password">
+      <button class="btn green" id="famSignIn">Sign in</button>
+    </div>
+    <button class="btn gold" id="famUpload" style="display:none"></button>
+    <button class="btn alt small" id="famSignOut" style="display:none">Sign out on this device</button>
+  </div>
+
+  <div class="card owner-only">
     <h3>① Anthropic API Key</h3>
     <div class="key-status" id="keyStatus">Loading...</div>
     <label>API Key (sk-ant-...)</label>
@@ -619,7 +634,7 @@ input.blank { background: #fef0f0; border-color: #a83232; }
     </div>
   </div>
 
-  <div class="card">
+  <div class="card owner-only">
     <h3>② Model</h3>
     <select id="modelSelect">
       <option value="claude-sonnet-4-6">Sonnet 4.6 (recommended)</option>
@@ -637,7 +652,7 @@ input.blank { background: #fef0f0; border-color: #a83232; }
       Still: backup regularly to a file you can store in iCloud or Google Drive.<br>
       Use the Sales tab to backup.
     </div>
-    <div class="row">
+    <div class="row owner-only">
       <button class="btn alt" id="restoreBtn">📥 Restore from Backup</button>
       <button class="btn danger small" id="deleteAllBtn">🗑 Delete All</button>
     </div>
@@ -649,6 +664,8 @@ input.blank { background: #fef0f0; border-color: #a83232; }
 
 </main>
 
+<script src="firebase-config.js"></script>
+<script src="vendor/family-sync.js"></script>
 <script>
 'use strict';
 
@@ -732,6 +749,129 @@ var state = {
 var db = null;
 
 // ============================================================
+// FAMILY SHARING (owner = everything, staff = view + Completed/Delivered)
+// ============================================================
+var SYNCED_KEY = 'hakoya_synced_ids';
+var fam = {on: false, role: null, email: '', cloud: {}, unsynced: [], live: false, error: ''};
+
+function syncedIds() {
+  try { return JSON.parse(localStorage.getItem(SYNCED_KEY)) || {}; } catch(e) { return {}; }
+}
+function markSynced(ids) {
+  var m = syncedIds();
+  ids.forEach(function(id) { m[id] = 1; });
+  try { localStorage.setItem(SYNCED_KEY, JSON.stringify(m)); } catch(e) {}
+}
+function famSend(p) {
+  p.catch(function(err) {
+    log('Sharing failed: ' + err.message);
+    showStatus('⚠ Not shared with family: ' + err.message, 'error');
+  });
+}
+function addOrder(o) {
+  state.orders = state.orders.filter(function(x) { return x.id !== o.id; });
+  state.orders.unshift(o);
+}
+// Progress may have changed while the owner was editing: keep the newest.
+function keepLiveProgress(clean, oldId) {
+  var live = oldId && fam.role === 'owner' && fam.cloud[oldId];
+  if (!live) return;
+  ['status', 'date_completed', 'date_delivered', 'date_paid', 'date_cancelled'].forEach(function(k) {
+    if (live[k] === undefined) delete clean[k]; else clean[k] = live[k];
+  });
+}
+
+function famStart() {
+  if (!window.HAKOYA_FIREBASE || !window.FamilySync) { renderFamily(); return; }
+  fam.on = true;
+  FamilySync.start(window.HAKOYA_FIREBASE, function(u) {
+    fam.role = u ? u.role : null;
+    fam.email = u ? u.email : '';
+    fam.error = u && !u.role ? (u.error || 'This ID has no access') : '';
+    document.body.classList.toggle('staff', fam.role === 'staff');
+    if (fam.role === 'staff') {
+      state.orders = [];
+      document.querySelector('.tab[data-tab="orders"]').click();
+    }
+    if (fam.role) FamilySync.subscribe(famApply, function(err) {
+      fam.error = err.message; renderFamily();
+    });
+    renderFamily();
+  });
+  renderFamily();
+}
+
+var famQueue = Promise.resolve();
+function famApply(list, fromCache) {
+  famQueue = famQueue.then(function() { return famMerge(list, fromCache); })
+    .catch(function(err) { log('Sync error: ' + err.message); });
+}
+async function famMerge(list, fromCache) {
+  if (!fam.role) return;
+  var cloud = {}, unsynced = [];
+  list.forEach(function(o) { cloud[o.id] = o; });
+  fam.cloud = cloud;
+  fam.live = !fromCache;
+  if (fam.role === 'owner') {
+    var local = await dbGetAll(), synced = syncedIds();
+    for (var i = 0; i < local.length; i++) {
+      var o = local[i];
+      if (cloud[o.id]) continue;
+      // Removed on another device. An empty shared store never wipes this phone.
+      if (synced[o.id] && !fromCache && list.length) await idbDelete(o.id);
+      else unsynced.push(o);
+    }
+    for (var j = 0; j < list.length; j++) await idbPut(list[j]);
+    markSynced(list.map(function(x) { return x.id; }));
+  }
+  fam.unsynced = unsynced;
+  var editing = {};
+  state.reviews.forEach(function(r) { if (r._editingId) editing[r._editingId] = 1; });
+  state.orders = list.concat(unsynced).filter(function(x) { return !editing[x.id]; });
+  sortOrdersNewestFirst();
+  updateOrdersCount();
+  renderOrders();
+  if (document.querySelector('.panel[data-panel="sales"]').classList.contains('active')) renderSales();
+  renderFamily();
+}
+
+function renderFamily() {
+  var el = function(id) { return document.getElementById(id); };
+  var msg = 'Not set up · orders stay on this device only';
+  if (fam.on) msg = 'Signed out · orders stay on this device only';
+  if (fam.role) msg = '✓ ' + fam.email + ' · ' + (fam.role === 'owner' ? 'full access' : 'view + progress') +
+    ' · ' + Object.keys(fam.cloud).length + ' shared orders' + (fam.live ? '' : ' · offline copy');
+  if (fam.error) msg = '⚠ ' + fam.error;
+  el('famStatus').textContent = msg;
+  el('famLogin').style.display = fam.on && !fam.email ? '' : 'none';
+  el('famSignOut').style.display = fam.email ? '' : 'none';
+  var n = fam.role === 'owner' && fam.live ? fam.unsynced.length : 0;
+  el('famUpload').style.display = n ? '' : 'none';
+  el('famUpload').textContent = '👪 Share ' + n + ' orders from this phone';
+}
+
+document.getElementById('famSignIn').onclick = async function() {
+  var pw = document.getElementById('famPw');
+  try {
+    await FamilySync.signIn(document.getElementById('famEmail').value.trim(), pw.value);
+    showStatus('✓ Signed in', 'ok');
+  } catch (err) { showStatus('Sign-in failed · check ID and password', 'error'); log(err.message); }
+  pw.value = '';
+};
+document.getElementById('famSignOut').onclick = async function() {
+  if (!confirm('Sign out? Changes made offline and not yet sent will be lost.')) return;
+  try { await FamilySync.signOut(); } catch (err) { log('Sign-out: ' + err.message); }
+  location.reload();
+};
+document.getElementById('famUpload').onclick = function() {
+  var list = fam.unsynced.slice();
+  if (!confirm('Share ' + list.length + ' orders (names, phones, prices) with your family ID?')) return;
+  list.forEach(function(o) {
+    famSend(FamilySync.put(o).then(function() { markSynced([o.id]); }));
+  });
+};
+
+// ============================================================
 // INDEXED DB
 // ============================================================
 function openDB() {
@@ -762,7 +902,26 @@ function dbGetAll() {
   });
 }
 
+// Every write goes to this device first, then to the shared store if signed in.
 function dbPut(order) {
+  return idbPut(order).then(function() {
+    if (fam.role === 'owner') { markSynced([order.id]); famSend(FamilySync.put(order)); }
+    return order;
+  });
+}
+function dbDelete(id) {
+  return idbDelete(id).then(function() {
+    if (fam.role === 'owner' && fam.cloud[id]) famSend(FamilySync.del(id));
+  });
+}
+function dbClear() {
+  var ids = Object.keys(fam.cloud);
+  return idbClear().then(function() {
+    if (fam.role === 'owner') ids.forEach(function(id) { famSend(FamilySync.del(id)); });
+  });
+}
+
+function idbPut(order) {
   return new Promise(function(resolve, reject) {
     if (!db) return reject(new Error('DB not open'));
     var tx = db.transaction(STORE_NAME, 'readwrite');
@@ -773,7 +932,7 @@ function dbPut(order) {
   });
 }
 
-function dbDelete(id) {
+function idbDelete(id) {
   return new Promise(function(resolve, reject) {
     if (!db) return reject(new Error('DB not open'));
     var tx = db.transaction(STORE_NAME, 'readwrite');
@@ -795,7 +954,7 @@ function dbGet(id) {
   });
 }
 
-function dbClear() {
+function idbClear() {
   return new Promise(function(resolve, reject) {
     if (!db) return reject(new Error('DB not open'));
     var tx = db.transaction(STORE_NAME, 'readwrite');
@@ -1198,7 +1357,7 @@ function renderReviews() {
               try {
                 var orig = await dbGet(r._editingId);
                 if (orig) {
-                  state.orders.unshift(orig);
+                  addOrder(orig);
                   updateOrdersCount();
                   renderOrders();
                 }
@@ -1259,6 +1418,7 @@ async function saveReview(idx) {
   clean.saved_at = new Date().toISOString();
   // Editing an existing order keeps its progress (paid, delivered, ...)
   clean.status = (oldId && clean.status) ? clean.status : 'received';
+  keepLiveProgress(clean, oldId);
   clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
   try {
     await dbPut(clean);
@@ -1268,7 +1428,7 @@ async function saveReview(idx) {
     log('Save failed: ' + err.message);
     return;
   }
-  state.orders.unshift(clean);
+  addOrder(clean);
   state.reviews.splice(idx, 1);
   updateOrdersCount();
   renderReviews();
@@ -1285,11 +1445,12 @@ document.getElementById('saveAllBtn').onclick = async function() {
     clean.id = 'o_' + Date.now() + '_' + i + '_' + Math.random().toString(36).substr(2, 5);
     clean.saved_at = new Date().toISOString();
     clean.status = (oldId && clean.status) ? clean.status : 'received';
+    keepLiveProgress(clean, oldId);
     clean.date_received = clean.date_received || new Date().toISOString().substring(0, 10);
     try {
       await dbPut(clean);
       if (oldId) await dbDelete(oldId);
-      state.orders.unshift(clean);
+      addOrder(clean);
       state.reviews.splice(i, 1);
       saved++;
     } catch (err) {
@@ -1383,18 +1544,20 @@ function renderOrders() {
       actionsHtml += '<button class="btn small" style="background:#7a8471;color:white;border:none" data-act="advance" data-to="completed">✅ Completed</button>';
     } else if (status === 'completed') {
       actionsHtml += '<button class="btn small" style="background:#4a7c4a;color:white;border:none" data-act="advance" data-to="delivered">🚚 Delivered</button>';
+    } else if (status === 'delivered' && fam.role === 'staff') {
+      actionsHtml += '<span style="padding:7px 10px;font-size:11px;color:#666;flex:1;text-align:center">Waiting for payment</span>';
     } else if (status === 'delivered') {
       actionsHtml += '<button class="btn small" style="background:#2c4a2c;color:white;border:none" data-act="advance" data-to="paid">💵 Paid</button>';
     } else if (status === 'paid') {
       actionsHtml += '<span style="padding:7px 10px;font-size:11px;color:#4a7c4a;font-weight:700;flex:1;text-align:center">✓ COMPLETE</span>';
     } else if (status === 'cancelled') {
-      actionsHtml += '<button class="btn alt small" data-act="restore">↶ Restore</button>';
+      actionsHtml += '<button class="btn alt small owner-only" data-act="restore">↶ Restore</button>';
     }
-    actionsHtml += '<button class="btn alt small" data-act="edit">✏</button>';
+    actionsHtml += '<button class="btn alt small owner-only" data-act="edit">✏</button>';
     if (status !== 'cancelled' && status !== 'paid') {
-      actionsHtml += '<button class="btn danger small" data-act="cancel">✕ Cancel</button>';
+      actionsHtml += '<button class="btn danger small owner-only" data-act="cancel">✕ Cancel</button>';
     }
-    actionsHtml += '<button class="btn danger small" data-act="del">🗑</button>';
+    actionsHtml += '<button class="btn danger small owner-only" data-act="del">🗑</button>';
     actionsHtml += '</div>';
 
     card.innerHTML =
@@ -1408,6 +1571,7 @@ function renderOrders() {
         (promisedDate ? ' · 🎯 promised ' + promisedDate : '') +
         ' · 💳 ' + esc(o.payment_method || 'unpaid') +
         (o.phone ? ' · 📞 ' + esc(o.phone) : '') +
+        (fam.role && o.updated_by ? '<br>👤 ' + esc(o.updated_by.split('@')[0]) + ' · ' + new Date(o.updated_at).toLocaleString() : '') +
       '</div>' +
       (o.notes ? '<div class="notes">' + esc(o.notes) + '</div>' : '') +
       actionsHtml;
@@ -1424,6 +1588,8 @@ async function handleOrderAction(id, act, to) {
   var ord = state.orders.find(function(x) { return x.id === id; });
   if (!ord) { showStatus('Order not found', 'error'); return; }
 
+  if (fam.role === 'staff' && !(act === 'advance' && (to === 'completed' || to === 'delivered'))) return;
+
   if (act === 'advance') {
     var today = new Date().toISOString().substring(0, 10);
     ord.status = to;
@@ -1436,7 +1602,14 @@ async function handleOrderAction(id, act, to) {
         ord.payment_method = 'other';
       }
     }
-    await dbPut(ord);
+    if (fam.cloud[id]) {
+      // Send only the changed fields so nobody else's change is overwritten
+      var patch = {status: to};
+      patch['date_' + to] = today;
+      if (to === 'paid') patch.payment_method = ord.payment_method || 'unpaid';
+      if (fam.role === 'owner') await idbPut(ord);
+      famSend(FamilySync.patch(id, patch));
+    } else await dbPut(ord);
     log('Advanced ' + (ord.customer || '?') + ' → ' + to);
     renderOrders();
     showStatus('✓ Moved to ' + getStatus(to).label, 'ok');
@@ -1670,7 +1843,7 @@ document.getElementById('restoreInput').onchange = function(e) {
 
 document.getElementById('deleteAllBtn').onclick = async function() {
   if (state.orders.length === 0) { showStatus('Nothing to delete', 'warn'); return; }
-  var conf = prompt('⚠ PERMANENTLY delete all ' + state.orders.length + ' orders?\nType DELETE to confirm:');
+  var conf = prompt('⚠ PERMANENTLY delete all ' + state.orders.length + ' orders' + (fam.role ? ' for the whole family' : '') + '?\nType DELETE to confirm:');
   if (conf !== 'DELETE') return;
   await dbClear();
   state.orders = [];
@@ -1719,7 +1892,10 @@ async function init() {
   }
 }
 
-init();
+init().then(function() {
+  try { famStart(); } catch (err) { log('Family sharing failed: ' + err.message); }
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function(e) { log(e.message); });
+});
 </script>
 
 </body>
