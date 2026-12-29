@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="HAKOYA Orders">
 <meta name="theme-color" content="#2c1810">
-<title>HAKOYA Orders</title>
+<title>TEST - HAKOYA Orders</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
 body {
@@ -468,6 +468,7 @@ body.staff .owner-only { display: none !important; }
 </style>
 </head>
 <body>
+<div style="background:#b00020;color:#fff;text-align:center;font:600 13px system-ui;padding:6px">TEST COPY - fake orders only. Not the real order book.</div>
 
 <header>
   <div class="brand">HAKOYA · LLC</div>
@@ -672,9 +673,9 @@ body.staff .owner-only { display: none !important; }
 // ============================================================
 // CONFIG
 // ============================================================
-var KEY_STORAGE = 'hakoya_anthropic_key';
-var MODEL_STORAGE = 'hakoya_model_preference';
-var DB_NAME = 'hakoya_orders_db';
+var KEY_STORAGE = 'hakoyatest_anthropic_key';
+var MODEL_STORAGE = 'hakoyatest_model_preference';
+var DB_NAME = 'hakoyatest_orders_db';
 var DB_VERSION = 1;
 var STORE_NAME = 'orders';
 
@@ -751,7 +752,7 @@ var db = null;
 // ============================================================
 // FAMILY SHARING (owner = everything, staff = view + Completed/Delivered)
 // ============================================================
-var SYNCED_KEY = 'hakoya_synced_ids';
+var SYNCED_KEY = 'hakoyatest_synced_ids';
 var fam = {on: false, role: null, email: '', cloud: {}, unsynced: [], live: false, error: ''};
 
 function syncedIds() {
@@ -968,13 +969,13 @@ function idbClear() {
 // Migrate from old localStorage if exists
 function migrateLocalStorage() {
   try {
-    var old = localStorage.getItem('hakoya_orders_v4');
+    var old = localStorage.getItem('hakoyatest_orders_v4');
     if (!old) return Promise.resolve(0);
     var orders = JSON.parse(old);
     if (!Array.isArray(orders) || orders.length === 0) return Promise.resolve(0);
     log('Migrating ' + orders.length + ' orders from localStorage...');
     return Promise.all(orders.map(function(o) { return dbPut(o); })).then(function() {
-      localStorage.removeItem('hakoya_orders_v4');
+      localStorage.removeItem('hakoyatest_orders_v4');
       log('Migration complete');
       return orders.length;
     });
