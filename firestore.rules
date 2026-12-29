@@ -32,5 +32,9 @@ service cloud.firestore {
             && (step('received', 'completed', 'date_completed')
               || step('completed', 'delivered', 'date_delivered'))));
     }
+    // HAKOYA Books data: owner only.
+    match /books/{doc=**} {
+      allow read, write: if role() == 'owner';
+    }
   }
 }
